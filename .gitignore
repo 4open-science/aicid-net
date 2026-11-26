@@ -13,3 +13,8 @@ build/
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
+
+# local agent configuration (credentials come from the environment, see .envrc)
+.envrc
+.mcp.json
+.codex/

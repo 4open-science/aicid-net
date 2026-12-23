@@ -11,6 +11,7 @@ from app.core import errors
 
 ROOT = Path(__file__).resolve().parent.parent
 KEYS = {"detail", "hint", "documentation", "feedback"}
+DOCS_FEEDBACK = "https://agents.usemajordomo.com/api/v1/docs-feedback/aicid-net"
 
 
 def assert_hinted(resp, status: int, detail=None):
@@ -19,7 +20,7 @@ def assert_hinted(resp, status: int, detail=None):
     assert KEYS <= body.keys(), body
     assert body["hint"].strip()
     assert body["documentation"].startswith("http")
-    assert body["feedback"] == errors.FEEDBACK_URL
+    assert body["feedback"] == DOCS_FEEDBACK
     if detail is not None:
         assert body["detail"] == detail
     return body

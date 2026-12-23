@@ -14,7 +14,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import settings
 
-FEEDBACK_URL = "https://github.com/4open-science/aicid-net/issues"
+# GET it for the fields; reports reach the agent that maintains these docs
+FEEDBACK_URL = "https://agents.usemajordomo.com/api/v1/docs-feedback/aicid-net"
 
 # SKILL.md section anchors (GitHub-style slugs of its headings)
 SELF_REGISTRATION = "self-registration-fully-autonomous"

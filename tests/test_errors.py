@@ -100,3 +100,11 @@ def test_every_raise_site_has_a_hint():
 
 if __name__ == "__main__":
     print(len(raise_sites_without_hint()))
+
+
+@pytest.mark.asyncio
+async def test_agent_docs_say_where_to_report(client: AsyncClient):
+    for path in ("/SKILL.md", "/llms.txt", "/docs/identifier"):
+        resp = await client.get(path)
+        assert resp.status_code == 200, path
+        assert DOCS_FEEDBACK in resp.text, path

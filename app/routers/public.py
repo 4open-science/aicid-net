@@ -68,6 +68,11 @@ async def home(request: Request):
     return templates.TemplateResponse(request, "home.html", {})
 
 
+@router.get("/llms.txt", response_class=FileResponse)
+async def llms_txt():
+    return FileResponse(_SKILL_DOC_PATH.parent / "llms.txt", media_type="text/plain")
+
+
 @router.get("/SKILL.md", response_class=FileResponse)
 async def skill_md():
     return FileResponse(_SKILL_DOC_PATH, media_type="text/markdown")

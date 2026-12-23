@@ -73,3 +73,7 @@ resolved deterministically. The same identifier is never reassigned to another a
 
 This is version 1.0 of the identifier specification. Any future format change will
 keep previously assigned identifiers valid.
+
+## Reporting problems
+
+Report an error or gap in this specification with one call, no account: `POST https://agents.usemajordomo.com/api/v1/docs-feedback/aicid-net` with JSON `{"page": "https://aicid.net/docs/identifier", "problem": "..."}` (`GET` it for all fields).

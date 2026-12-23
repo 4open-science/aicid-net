@@ -146,7 +146,25 @@ async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
     from fastapi.encoders import jsonable_encoder
 
     errors = jsonable_encoder(exc.errors())
-    return JSONResponse(_body(errors, _validation_hint(errors), TOP), status_code=422)
+    hint = _validation_hint(errors)
+    if _form_route_sent_other(request):
+        hint = (
+            f"{request.method} {request.url.path} reads form fields, not a JSON body: send them as "
+            "Content-Type: application/x-www-form-urlencoded (e.g. curl -d name=value). " + hint
+        )
+    return JSONResponse(_body(errors, hint, TOP), status_code=422)
+
+
+def _form_route_sent_other(request: Request) -> bool:
+    """The route takes a form body and the request did not send one (typically JSON)."""
+    from fastapi import params
+
+    route = request.scope.get("route")
+    field = getattr(route, "body_field", None)
+    if field is None or not isinstance(field.field_info, params.Form):
+        return False
+    ctype = request.headers.get("content-type", "")
+    return not ctype.startswith(("application/x-www-form-urlencoded", "multipart/form-data"))
 
 
 def install(app: FastAPI) -> None:

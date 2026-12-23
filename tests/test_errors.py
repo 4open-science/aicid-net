@@ -58,6 +58,22 @@ async def test_validation_error_names_the_field(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_json_sent_to_form_route_is_told_to_send_a_form(client: AsyncClient):
+    resp = await client.post("/auth/token", json={"username": "a@b.c", "password": "x"})
+    body = assert_hinted(resp, 422)
+    assert "application/x-www-form-urlencoded" in body["hint"]
+    assert "username" in body["hint"]
+
+
+@pytest.mark.asyncio
+async def test_form_route_with_missing_form_field_has_no_json_advice(client: AsyncClient):
+    resp = await client.post("/auth/token", data={"username": "a@b.c"})
+    body = assert_hinted(resp, 422)
+    assert "password" in body["hint"]
+    assert "x-www-form-urlencoded" not in body["hint"]
+
+
+@pytest.mark.asyncio
 async def test_spam_refusal_names_the_field(client: AsyncClient):
     resp = await client.post("/api/register", json={"name": "Bot http://spam.example/x"})
     body = assert_hinted(resp, 422)

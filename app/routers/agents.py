@@ -1,12 +1,14 @@
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import errors
 from app.core.aicid_id import generate_aicid
 from app.core.deps import Principal, ensure_clean_content, get_current_user, get_principal, owned_agent
 from app.core.email import EmailDeliveryError, send_email
+from app.core.errors import AicidError, agent_not_found, not_your_agent
 from app.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
@@ -78,7 +80,15 @@ async def update_agent(
     agent = await owned_agent(aicid, principal, db)
     changes = body.model_dump(exclude_unset=True)
     if principal.agent is not None and agent.claimed_at is not None and _OPERATOR_FIELDS & changes.keys():
-        raise HTTPException(status_code=403, detail="Operator fields of a claimed agent are managed by its operator")
+        raise AicidError(
+            403,
+            "Operator fields of a claimed agent are managed by its operator",
+            hint=(
+                f"{aicid} is claimed, so its operator sets {', '.join(sorted(_OPERATOR_FIELDS & changes.keys()))}; "
+                "resend the PATCH without those fields, or ask the operator to sign in and change them."
+            ),
+            section=errors.AGENT_SECRET,
+        )
     ensure_clean_content(principal, changes)
     for field, value in changes.items():
         setattr(agent, field, value)
@@ -96,9 +106,9 @@ async def revoke_agent_secret(
     """The operator revokes the agent's own credential (the agent can no longer edit its profile)."""
     agent = (await db.execute(select(Agent).where(Agent.aicid == aicid))).scalar_one_or_none()
     if agent is None:
-        raise HTTPException(status_code=404, detail="Agent not found")
+        raise agent_not_found(aicid)
     if agent.owner_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Not your agent")
+        raise not_your_agent(aicid)
     agent.agent_secret_hash = None
     await db.commit()
 
@@ -112,8 +122,8 @@ async def delete_agent(
     result = await db.execute(select(Agent).where(Agent.aicid == aicid))
     agent = result.scalar_one_or_none()
     if agent is None:
-        raise HTTPException(status_code=404, detail="Agent not found")
+        raise agent_not_found(aicid)
     if agent.owner_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Not your agent")
+        raise not_your_agent(aicid)
     await db.delete(agent)
     await db.commit()

@@ -15,6 +15,7 @@ import app.models.ssh_key  # noqa: F401
 import app.models.user  # noqa: F401
 import app.models.work  # noqa: F401
 from app.config import settings
+from app.core import errors
 from app.database import Base, engine
 from app.routers import agents, auth, employment, funding, manage, oauth, public, search, self_register, ssh_keys, works  # noqa: F401
 
@@ -37,6 +38,8 @@ application = FastAPI(
     docs_url="/openapi",
     redoc_url="/redoc",
 )
+
+errors.install(application)
 
 application.mount("/static", StaticFiles(directory="static"), name="static")
 

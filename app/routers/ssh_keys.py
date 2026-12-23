@@ -1,10 +1,12 @@
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import errors
 from app.core.deps import get_current_user
+from app.core.errors import AicidError
 from app.core.http_signature import compute_fingerprint
 from app.database import get_db
 from app.models.ssh_key import SSHKey
@@ -34,11 +36,21 @@ async def add_ssh_key(
     try:
         fingerprint = compute_fingerprint(body.public_key)
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Could not parse public key: {e}")
+        raise AicidError(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"Could not parse public key: {e}",
+            hint="public_key must be one line of an OpenSSH public key file, e.g. the content of ~/.ssh/id_ed25519.pub: ssh-ed25519 AAAA... comment",
+            section=errors.SSH_KEYS,
+        )
 
     existing = await db.execute(select(SSHKey).where(SSHKey.key_fingerprint == fingerprint))
     if existing.scalar_one_or_none() is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A key with this fingerprint already exists")
+        raise AicidError(
+            status.HTTP_409_CONFLICT,
+            "A key with this fingerprint already exists",
+            hint=f"{fingerprint} is already registered; GET /api/account/ssh-keys shows whether it is yours. A key belongs to one account: to use it here, delete it from the other account first, or generate a new key.",
+            section=errors.SSH_KEYS,
+        )
 
     key = SSHKey(
         user_id=current_user.id,
@@ -64,6 +76,11 @@ async def delete_ssh_key(
     )
     key = result.scalar_one_or_none()
     if key is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SSH key not found")
+        raise AicidError(
+            status.HTTP_404_NOT_FOUND,
+            "SSH key not found",
+            hint=f"Your account has no SSH key with id {key_id}; GET /api/account/ssh-keys lists the ids of your keys.",
+            section=errors.SSH_KEYS,
+        )
     await db.delete(key)
     await db.commit()

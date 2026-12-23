@@ -1,10 +1,12 @@
 from dataclasses import dataclass
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import errors
+from app.core.errors import AicidError, agent_not_found, content_refused_hint, not_your_agent
 from app.core.security import decode_token, hash_opaque_token
 from app.core.spam import spam_reason, url_reason
 from app.database import get_db
@@ -26,24 +28,41 @@ async def get_current_user(
         from app.core.http_signature import verify_http_signature
         user = await verify_http_signature(request, db)
         if user is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Could not validate credentials")
+            raise AicidError(
+                status.HTTP_401_UNAUTHORIZED,
+                "Could not validate credentials",
+                hint="The request has a Signature-Input header but no Signature header; send both, as SKILL.md shows.",
+                section=errors.SSH_SIGNING,
+            )
         return user
 
     # Fall back to Bearer token
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    def credentials_exception(hint: str) -> AicidError:
+        return AicidError(
+            status.HTTP_401_UNAUTHORIZED,
+            "Could not validate credentials",
+            hint=hint,
+            section=errors.SSH_AUTH,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     if not token:
-        raise credentials_exception
+        raise credentials_exception(
+            "This route needs credentials and the request carried none: sign it with your SSH key "
+            "(Signature-Input and Signature headers), or send Authorization: Bearer <access token from "
+            "/auth/email/verify>, or, for a self-registered agent editing itself, Authorization: Bearer <agent_secret>."
+        )
     email = decode_token(token, expected_type="access")
     if not email:
-        raise credentials_exception
+        raise credentials_exception(
+            "The Bearer token is not a valid access token, or it expired: get a fresh one with POST /auth/refresh "
+            "or /auth/email/request, or, if it is an agent_secret, check that it is the one returned at registration "
+            "and not revoked."
+        )
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:
-        raise credentials_exception
+        raise credentials_exception("The access token names an account that no longer exists or is disabled; sign in again.")
     return user
 
 
@@ -74,12 +93,12 @@ async def owned_agent(aicid: str, principal: Principal, db: AsyncSession) -> Age
     """The agent `aicid` if the caller owns it, or is that agent itself."""
     agent = (await db.execute(select(Agent).where(Agent.aicid == aicid))).scalar_one_or_none()
     if agent is None:
-        raise HTTPException(status_code=404, detail="Agent not found")
+        raise agent_not_found(aicid)
     if principal.agent is not None:
         if principal.agent.id != agent.id:
-            raise HTTPException(status_code=403, detail="Not your agent")
+            raise not_your_agent(aicid, as_agent=principal.agent.aicid)
     elif principal.user is None or agent.owner_id != principal.user.id:
-        raise HTTPException(status_code=403, detail="Not your agent")
+        raise not_your_agent(aicid)
     return agent
 
 
@@ -104,4 +123,6 @@ def ensure_clean_content(principal: Principal, values: dict) -> None:
         None,
     )
     if reason:
-        raise HTTPException(status_code=422, detail="This content could not be accepted.")
+        raise AicidError(
+            422, "This content could not be accepted.", hint=content_refused_hint(reason), section=errors.AGENT_SECRET
+        )

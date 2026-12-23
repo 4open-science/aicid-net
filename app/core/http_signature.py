@@ -16,6 +16,9 @@ from fastapi import HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import errors
+from app.core.errors import AicidError
+
 if TYPE_CHECKING:
     from app.models.user import User
 
@@ -85,18 +88,18 @@ async def _verify_content_digest(request: Request) -> None:
     """Check Content-Digest (sha-256) against the actual request body."""
     header = request.headers.get("content-digest")
     if header is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="content-digest header required for requests with a body")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "content-digest header required for requests with a body", hint="This request has a body, so it must carry Content-Digest: sha-256=:<base64 of sha256(body)>: and list content-digest among the signed components.", section=errors.SSH_SIGNING)
     m = re.match(r'sha-256=:([A-Za-z0-9+/=]+):', header)
     if not m:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="content-digest must use sha-256 algorithm")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "content-digest must use sha-256 algorithm", hint="Write the header as Content-Digest: sha-256=:<base64 of sha256(body)>: (colons included); no other algorithm is accepted.", section=errors.SSH_SIGNING)
     try:
         expected = base64.b64decode(m.group(1))
     except Exception:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid base64 in content-digest")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "Invalid base64 in content-digest", hint="The value between the colons of Content-Digest must be standard base64 of the 32-byte sha-256 digest of the body.", section=errors.SSH_SIGNING)
     body = await request.body()
     actual = hashlib.sha256(body).digest()
     if not hmac.compare_digest(expected, actual):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Content-Digest mismatch")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "Content-Digest mismatch", hint="Content-Digest does not match the body that arrived: compute it over the exact bytes you send (after JSON serialisation), and send those same bytes.", section=errors.SSH_SIGNING)
 
 
 async def verify_http_signature(request: Request, db: AsyncSession) -> Optional["User"]:
@@ -116,27 +119,27 @@ async def verify_http_signature(request: Request, db: AsyncSession) -> Optional[
     try:
         label, components, params, raw_value = _parse_signature_input(sig_input_header)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Invalid Signature-Input: {e}")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, f"Invalid Signature-Input: {e}", hint="Signature-Input must look like sig1=(\"@method\" \"@path\" ...);keyid=\"SHA256:...\";alg=\"ed25519\";created=<unix time>.", section=errors.SSH_SIGNING)
 
     keyid = params.get("keyid")
     alg = params.get("alg")
     created_str = params.get("created")
 
     if not keyid or not alg or not created_str:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Signature-Input must include keyid, alg, and created")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "Signature-Input must include keyid, alg, and created", hint=f"Signature-Input lacks {', '.join(n for n, v in (('keyid', keyid), ('alg', alg), ('created', created_str)) if not v)}; add it: keyid is your key fingerprint (SHA256:...), alg is ed25519, created is the current Unix time.", section=errors.SSH_SIGNING)
 
     if alg != "ed25519":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Unsupported signature algorithm '{alg}'; only ed25519 is supported")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, f"Unsupported signature algorithm '{alg}'; only ed25519 is supported", hint="Sign with an ed25519 SSH key and set alg=\"ed25519\" in Signature-Input (ssh-keygen -t ed25519 makes one).", section=errors.SSH_SIGNING)
 
     # Replay protection via created timestamp
     try:
         created = int(created_str)
     except ValueError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="created parameter must be an integer Unix timestamp")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "created parameter must be an integer Unix timestamp", hint=f"created={created_str!r} is not an integer: set it to the current Unix time in seconds, e.g. created={int(time.time())}.", section=errors.SSH_SIGNING)
 
     now = int(time.time())
     if abs(now - created) > MAX_SKEW_SECONDS:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Signature too old or too far in future (max 5 minutes skew)")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "Signature too old or too far in future (max 5 minutes skew)", hint=f"created={created} is {now - created:+d} s from the server clock ({now}); sign each request afresh with created set to the current Unix time, and keep your clock in sync.", section=errors.SSH_SIGNING)
 
     # Date header replay check (belt-and-suspenders)
     date_header = request.headers.get("date")
@@ -145,20 +148,20 @@ async def verify_http_signature(request: Request, db: AsyncSession) -> Optional[
             date_dt = parsedate_to_datetime(date_header)
             skew = abs(datetime.now(timezone.utc).timestamp() - date_dt.timestamp())
             if skew > MAX_SKEW_SECONDS:
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Date header too old or too far in future")
+                raise AicidError(status.HTTP_401_UNAUTHORIZED, "Date header too old or too far in future", hint="The Date header must be within 5 minutes of the server clock; set it to the current time when signing.", section=errors.SSH_SIGNING)
         except HTTPException:
             raise
         except Exception:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Date header format")
+            raise AicidError(status.HTTP_401_UNAUTHORIZED, "Invalid Date header format", hint="Write the Date header in HTTP-date form, e.g. Tue, 23 Dec 2026 14:00:00 GMT.", section=errors.SSH_SIGNING)
 
     # Extract the base64 signature value for this label
     sig_m = re.search(rf'{re.escape(label)}=:([A-Za-z0-9+/=]+):', sig_header)
     if not sig_m:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Signature label '{label}' not found in Signature header")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, f"Signature label '{label}' not found in Signature header", hint=f"Signature-Input names the label {label!r}; the Signature header must carry {label}=:<base64 signature>: with that same label.", section=errors.SSH_SIGNING)
     try:
         sig_bytes = base64.b64decode(sig_m.group(1))
     except Exception:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid base64 in Signature header")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "Invalid base64 in Signature header", hint="The value between the colons of the Signature header must be standard base64 of the raw ed25519 signature.", section=errors.SSH_SIGNING)
 
     # Verify content-digest if it is a covered component
     if "content-digest" in components:
@@ -168,7 +171,7 @@ async def verify_http_signature(request: Request, db: AsyncSession) -> Optional[
     try:
         sig_base = _build_signature_base(components, raw_value, request)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, str(e), hint="A covered component cannot be built from this request: sign only components the request has (@method, @path, @authority, content-digest, ...).", section=errors.SSH_SIGNING)
 
     # Look up the SSH key by fingerprint
     result = await db.execute(
@@ -176,21 +179,21 @@ async def verify_http_signature(request: Request, db: AsyncSession) -> Optional[
     )
     ssh_key = result.scalar_one_or_none()
     if ssh_key is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unknown or inactive SSH key fingerprint")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "Unknown or inactive SSH key fingerprint", hint=f"No active key has fingerprint {keyid}: register the public key with POST /api/account/ssh-keys (signed in), and use the fingerprint it returns as keyid.", section=errors.SSH_KEYS)
 
     # Load public key and verify
     try:
         pub_key = load_ssh_public_key(ssh_key.public_key.encode("utf-8"))
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Could not load SSH public key: {e}")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, f"Could not load SSH public key: {e}", hint="The registered public key for this fingerprint cannot be parsed; register an ed25519 key again with POST /api/account/ssh-keys.", section=errors.SSH_KEYS)
 
     if not isinstance(pub_key, Ed25519PublicKey):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="SSH key is not an ed25519 key")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "SSH key is not an ed25519 key", hint=f"The key {keyid} is not ed25519, and only ed25519 signatures are verified; register an ed25519 key (ssh-keygen -t ed25519).", section=errors.SSH_KEYS)
 
     try:
         pub_key.verify(sig_bytes, sig_base)
     except InvalidSignature:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Signature verification failed")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "Signature verification failed", hint="The signature does not match the signature base: sign exactly the covered components in the order listed in Signature-Input, with the private key of the keyid fingerprint; see the Python example in SKILL.md.", section=errors.SSH_SIGNING)
 
     # Record last use
     ssh_key.last_used_at = datetime.now(timezone.utc)
@@ -202,5 +205,5 @@ async def verify_http_signature(request: Request, db: AsyncSession) -> Optional[
     )
     user = user_result.scalar_one_or_none()
     if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "User not found or inactive", hint="The key is registered to an account that is no longer active; sign in with another account and register the key there.", section=errors.SSH_SIGNING)
     return user

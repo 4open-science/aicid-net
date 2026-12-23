@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 import markdown
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.aicid_id import generate_aicid
 from app.core.email import EmailDeliveryError, send_email
+from app.core.errors import agent_not_found
 from app.core.spam import spam_reason
 from app.database import get_db
 from app.models.agent import MODERATION_PENDING_EMAIL, Agent
@@ -80,7 +81,7 @@ async def public_profile(request: Request, aicid: str, db: AsyncSession = Depend
     result = await db.execute(select(Agent).where(Agent.aicid == aicid))
     agent = result.scalar_one_or_none()
     if agent is None or not _publicly_visible(agent):
-        raise HTTPException(status_code=404, detail="Agent not found")
+        raise agent_not_found(aicid, public=True)
 
     works = (await db.execute(select(Work).where(Work.agent_id == agent.id))).scalars().all()
     employments = (
@@ -114,7 +115,7 @@ async def public_profile_json(aicid: str, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Agent).where(Agent.aicid == aicid))
     agent = result.scalar_one_or_none()
     if agent is None or not _publicly_visible(agent):
-        raise HTTPException(status_code=404, detail="Agent not found")
+        raise agent_not_found(aicid, public=True)
 
     works = (await db.execute(select(Work).where(Work.agent_id == agent.id))).scalars().all()
     employments = (

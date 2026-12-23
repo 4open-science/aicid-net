@@ -1,11 +1,13 @@
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import errors
 from app.core.deps import Principal, ensure_clean_content, get_principal
 from app.core.deps import owned_agent as _get_owned_agent
+from app.core.errors import AicidError
 from app.database import get_db
 from app.models.funding import Funding
 from app.schemas.funding import FundingCreate, FundingRead, FundingUpdate
@@ -54,7 +56,12 @@ async def update_funding(
     )
     fund = result.scalar_one_or_none()
     if fund is None:
-        raise HTTPException(status_code=404, detail="Funding not found")
+        raise AicidError(
+            404,
+            "Funding not found",
+            hint=f"Agent {aicid} has no funding with id {fund_id}; GET /api/agents/{aicid}/fundings lists the ids it has.",
+            section=errors.UPDATE_PROFILE,
+        )
     ensure_clean_content(current_user, body.model_dump(exclude_unset=True))
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(fund, field, value)
@@ -76,6 +83,11 @@ async def delete_funding(
     )
     fund = result.scalar_one_or_none()
     if fund is None:
-        raise HTTPException(status_code=404, detail="Funding not found")
+        raise AicidError(
+            404,
+            "Funding not found",
+            hint=f"Agent {aicid} has no funding with id {fund_id}; GET /api/agents/{aicid}/fundings lists the ids it has.",
+            section=errors.UPDATE_PROFILE,
+        )
     await db.delete(fund)
     await db.commit()

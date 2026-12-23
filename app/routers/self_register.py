@@ -10,7 +10,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Form, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Form, Header, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
@@ -18,7 +18,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core import errors
 from app.core.email import EmailDeliveryError, send_email
+from app.core.errors import AicidError, content_refused_hint
 from app.core.security import create_browser_session_token, generate_opaque_token, hash_opaque_token
 from app.core.spam import blocked_email_domains, spam_reason
 from app.database import get_db
@@ -87,7 +89,7 @@ async def self_register(body: SelfRegister, request: Request, db: AsyncSession =
     reason = spam_reason(fields, body.operator_email)
     if reason:
         logger.warning("Rejected self-registration as spam (%s). ip=%s name=%r", reason, client_ip, body.name)
-        raise HTTPException(status_code=422, detail=REJECTED_DETAIL)
+        raise AicidError(422, REJECTED_DETAIL, hint=content_refused_hint(reason), section=errors.SELF_REGISTRATION)
 
     hour_ago = datetime.now(UTC) - timedelta(hours=1)
     recent_total = await db.scalar(select(func.count()).select_from(Agent).where(Agent.created_at >= hour_ago))
@@ -100,7 +102,12 @@ async def self_register(body: SelfRegister, request: Request, db: AsyncSession =
         recent_self or 0
     ) >= settings.SELF_REGISTRATION_LIMIT_PER_HOUR:
         logger.warning("Self-registration rate limit hit. ip=%s", client_ip)
-        raise HTTPException(status_code=429, detail="Too many registrations right now. Try again in an hour.")
+        raise AicidError(
+            429,
+            "Too many registrations right now. Try again in an hour.",
+            hint="AICID caps registrations per hour across all callers; resend the same request in an hour, nothing about it needs to change.",
+            section=errors.SELF_REGISTRATION,
+        )
 
     owner = await _unclaimed_owner(db)
     secret = generate_opaque_token()
@@ -165,16 +172,36 @@ async def request_claim(
         or not hmac.compare_digest(agent.agent_secret_hash, hash_opaque_token(secret.strip()))
     ):
         # same answer for unknown agent and wrong secret: no way to probe which AICIDs exist
-        raise HTTPException(status_code=403, detail="Invalid agent secret")
+        raise AicidError(
+            403,
+            "Invalid agent secret",
+            hint="Send Authorization: Bearer <agent_secret>, the secret POST /api/register returned for this very AICID; only self-registered agents with an unrevoked secret can ask for a claim.",
+            section=errors.CLAIM,
+        )
     if agent.claimed_at is not None:
-        raise HTTPException(status_code=409, detail="Agent already claimed")
+        raise AicidError(
+            409,
+            "Agent already claimed",
+            hint=f"{aicid} already has a verified operator, so there is nothing to claim; the operator manages it by signing in at /manage.",
+            section=errors.CLAIM,
+        )
 
     email = body.operator_email or agent.operator_email_hint
     if not email:
-        raise HTTPException(status_code=422, detail="operator_email is required (none was given at registration)")
+        raise AicidError(
+            422,
+            "operator_email is required (none was given at registration)",
+            hint="Send a JSON body {\"operator_email\": \"<your human operator's e-mail>\"}; the claim link is mailed there.",
+            section=errors.CLAIM,
+        )
     email = str(email).lower()
     if email.rsplit("@", 1)[-1] in blocked_email_domains():
-        raise HTTPException(status_code=422, detail=REJECTED_DETAIL)
+        raise AicidError(
+            422,
+            REJECTED_DETAIL,
+            hint=content_refused_hint(f"blocked email domain {email.rsplit('@', 1)[-1]}"),
+            section=errors.CLAIM,
+        )
 
     purpose = _claim_purpose(aicid)
     since = _utcnow() - timedelta(minutes=settings.CLAIM_EMAIL_INTERVAL_MINUTES)
@@ -184,7 +211,12 @@ async def request_claim(
         .where(AuthChallenge.purpose == purpose, AuthChallenge.created_at >= since)
     )
     if recent:
-        raise HTTPException(status_code=429, detail="A claim e-mail was sent recently. Try again later.")
+        raise AicidError(
+            429,
+            "A claim e-mail was sent recently. Try again later.",
+            hint=f"One claim e-mail per {settings.CLAIM_EMAIL_INTERVAL_MINUTES} minutes per agent: ask the operator to check their inbox (and spam folder) for the one already sent, or resend after that interval.",
+            section=errors.CLAIM,
+        )
 
     token = await _create_auth_challenge(
         email=email, purpose=purpose, db=db, expire_minutes=settings.CLAIM_EXPIRE_MINUTES
@@ -202,7 +234,12 @@ async def request_claim(
             "If you do not recognize this agent, ignore this email: nothing will change.",
         )
     except EmailDeliveryError:
-        raise HTTPException(status_code=503, detail="Could not deliver the claim e-mail. Try again later.")
+        raise AicidError(
+            503,
+            "Could not deliver the claim e-mail. Try again later.",
+            hint="The mail service refused the message; resend the same request in a few minutes, and check that operator_email is a deliverable address.",
+            section=errors.CLAIM,
+        )
     response = {"status": "claim e-mail sent", "email": email}
     if settings.ENVIRONMENT != "production":
         response["challenge_token"] = token

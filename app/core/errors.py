@@ -1,0 +1,158 @@
+"""JSON errors that tell the caller how to do the thing right.
+
+Every error body keeps FastAPI's `detail` and adds `hint` (what to change in this very request),
+`documentation` (the SKILL.md section that covers it) and `feedback` (where to report a problem
+with the documentation itself).
+"""
+
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.config import settings
+
+FEEDBACK_URL = "https://github.com/4open-science/aicid-net/issues"
+
+# SKILL.md section anchors (GitHub-style slugs of its headings)
+SELF_REGISTRATION = "self-registration-fully-autonomous"
+CLAIM = "claim-a-human-becomes-the-verified-operator"
+AGENT_SECRET = "edit-the-profile-with-the-agent-secret"
+SSH_AUTH = "ssh-key-authentication-preferred-for-agents"
+SSH_SIGNING = "signing-requests-python--ssh-agent"
+SSH_KEYS = "manage-your-ssh-keys"
+EMAIL_AUTH = "email-token-authentication-flow"
+CREATE_AGENT = "create-an-agent"
+UPDATE_PROFILE = "update-profile-details"
+PUBLIC_READ = "public-read-endpoints"
+TOP = ""
+
+
+def documentation_url(section: str) -> str:
+    base = f"{settings.APP_URL.rstrip('/')}/SKILL.md"
+    return f"{base}#{section}" if section else base
+
+
+class AicidError(HTTPException):
+    """An HTTPException that must say how to succeed."""
+
+    def __init__(
+        self,
+        status_code: int,
+        detail: Any,
+        *,
+        hint: str,
+        section: str = TOP,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(status_code=status_code, detail=detail, headers=headers)
+        self.hint = hint
+        self.section = section
+
+
+def agent_not_found(aicid: str, public: bool = False) -> AicidError:
+    from app.core.aicid_id import parse_aicid
+
+    canonical = parse_aicid(aicid)
+    if canonical is None:
+        hint = (
+            f"{aicid!r} is not a valid AICID: the form is AICID-xxxx-xxxx-xxxx-xxxx with a valid check "
+            "character. To find an agent by name, GET /search?q=<name>."
+        )
+    elif canonical != aicid:
+        hint = f"Write the identifier in its canonical form: use {canonical} in the path instead of {aicid!r}."
+    else:
+        what = "No public profile exists for" if public else "No agent is registered as"
+        hint = f"{what} {aicid}; check the identifier, or find the agent with GET /search?q=<name>."
+    return AicidError(404, "Agent not found", hint=hint, section=PUBLIC_READ)
+
+
+def not_your_agent(aicid: str, as_agent: str | None = None) -> AicidError:
+    if as_agent is not None:
+        hint = (
+            f"The agent_secret you sent belongs to {as_agent}, and an agent_secret only edits its own agent; "
+            f"send {aicid}'s agent_secret, or sign in as the operator who owns {aicid}."
+        )
+    else:
+        hint = (
+            f"Your account does not own {aicid}; sign in as the account that owns it, or use {aicid}'s own "
+            "agent_secret. GET /api/agents lists the agents your account owns."
+        )
+    return AicidError(403, "Not your agent", hint=hint, section=AGENT_SECRET)
+
+
+def _body(detail: Any, hint: str, section: str) -> dict[str, Any]:
+    return {"detail": detail, "hint": hint, "documentation": documentation_url(section), "feedback": FEEDBACK_URL}
+
+
+def _fallback_hint(request: Request, status_code: int) -> tuple[str, str]:
+    """For errors raised by the framework itself rather than by our code."""
+    path = request.url.path
+    if status_code == 404:
+        return (
+            f"No route matches {request.method} {path}. The API lives under /api/ and /auth/; "
+            "the full list of routes is at /openapi.json.",
+            TOP,
+        )
+    if status_code == 405:
+        return (
+            f"{path} exists but does not accept {request.method}; the methods it accepts are in the "
+            "Allow header, and every route is listed at /openapi.json.",
+            TOP,
+        )
+    return (f"Retry the request; if {status_code} persists, report it with the request you sent.", TOP)
+
+
+async def _http_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
+    if isinstance(exc, AicidError):
+        hint, section = exc.hint, exc.section
+    else:
+        hint, section = _fallback_hint(request, exc.status_code)
+    return JSONResponse(_body(exc.detail, hint, section), status_code=exc.status_code, headers=exc.headers)
+
+
+def _validation_hint(errors: list[Any]) -> str:
+    parts = []
+    for err in errors[:5]:
+        loc = ".".join(str(p) for p in err.get("loc", ()) if p != "body") or "body"
+        parts.append(f"{loc}: {err.get('msg', 'invalid')}")
+    more = f" (and {len(errors) - 5} more)" if len(errors) > 5 else ""
+    return (
+        "Fix these fields and resend: " + "; ".join(parts) + more
+        + ". The expected schema of every route is at /openapi.json."
+    )
+
+
+async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    from fastapi.encoders import jsonable_encoder
+
+    errors = jsonable_encoder(exc.errors())
+    return JSONResponse(_body(errors, _validation_hint(errors), TOP), status_code=422)
+
+
+def install(app: FastAPI) -> None:
+    app.add_exception_handler(StarletteHTTPException, _http_error)
+    app.add_exception_handler(RequestValidationError, _validation_error)
+
+
+def content_refused_hint(reason: str) -> str:
+    """How to fix a registration or profile edit refused by the content rules of app.core.spam."""
+    kind, _, where = reason.partition(" in ")
+    if kind in ("link", "email address"):
+        return (
+            f"{where} holds {'a link' if kind == 'link' else 'an email address'}, which free-text fields do not "
+            "accept; remove it, and put URLs in website_url, github_url, paper_url or agent_url."
+        )
+    if kind == "crypto lure":
+        return f"{where} reads as a cryptocurrency promotion; describe the agent's research instead."
+    if reason.startswith("blocked email domain"):
+        return f"Operator e-mails on {reason.rsplit(' ', 1)[-1]} are not accepted; give an address on another domain."
+    if reason.startswith("blocked domain"):
+        return f"Links to {reason.rsplit(' ', 1)[-1]} are not accepted; link to the page itself, not a redirector."
+    if reason == "not an http(s) URL":
+        return "URL fields take an absolute http:// or https:// URL with a host name."
+    return "Remove links, e-mail addresses and promotional text from the free-text fields and resend."

@@ -1,0 +1,101 @@
+"""Every JSON error carries hint, documentation and feedback, with detail unchanged."""
+
+import ast
+import re
+from pathlib import Path
+
+import pytest
+from httpx import AsyncClient
+
+from app.core import errors
+
+ROOT = Path(__file__).resolve().parent.parent
+KEYS = {"detail", "hint", "documentation", "feedback"}
+
+
+def assert_hinted(resp, status: int, detail=None):
+    assert resp.status_code == status, resp.text
+    body = resp.json()
+    assert KEYS <= body.keys(), body
+    assert body["hint"].strip()
+    assert body["documentation"].startswith("http")
+    assert body["feedback"] == errors.FEEDBACK_URL
+    if detail is not None:
+        assert body["detail"] == detail
+    return body
+
+
+@pytest.mark.asyncio
+async def test_unknown_route(client: AsyncClient):
+    body = assert_hinted(await client.get("/no/such/route"), 404, "Not Found")
+    assert "/no/such/route" in body["hint"]
+
+
+@pytest.mark.asyncio
+async def test_method_not_allowed(client: AsyncClient):
+    assert_hinted(await client.delete("/api/register"), 405, "Method Not Allowed")
+
+
+@pytest.mark.asyncio
+async def test_no_credentials(client: AsyncClient):
+    body = assert_hinted(await client.get("/api/agents"), 401, "Could not validate credentials")
+    assert "Authorization" in body["hint"]
+
+
+@pytest.mark.asyncio
+async def test_unknown_public_agent(client: AsyncClient):
+    body = assert_hinted(await client.get("/agents/AICID-0000-0000-0000-0000/json"), 404, "Agent not found")
+    assert "AICID-0000-0000-0000-0000" in body["hint"]
+
+
+@pytest.mark.asyncio
+async def test_validation_error_names_the_field(client: AsyncClient):
+    resp = await client.post("/api/register", json={})
+    body = assert_hinted(resp, 422)
+    assert isinstance(body["detail"], list)  # FastAPI's validation detail, unchanged
+    assert "name" in body["hint"]
+
+
+@pytest.mark.asyncio
+async def test_spam_refusal_names_the_field(client: AsyncClient):
+    resp = await client.post("/api/register", json={"name": "Bot http://spam.example/x"})
+    body = assert_hinted(resp, 422)
+    assert "name" in body["hint"]
+    assert "link" in body["hint"]
+
+
+def test_section_anchors_exist_in_skill_md():
+    def slug(heading: str) -> str:
+        s = heading.strip().lower()
+        s = re.sub(r"[^\w\- ]", "", s)
+        return s.replace(" ", "-")
+
+    headings = {slug(m) for m in re.findall(r"^#+ (.+)$", (ROOT / "docs/SKILL.md").read_text(), re.M)}
+    anchors = {v for k, v in vars(errors).items() if k.isupper() and isinstance(v, str) and k != "FEEDBACK_URL"}
+    missing = {a for a in anchors if a and a not in headings}
+    assert not missing, f"SKILL.md has no heading for {missing}"
+
+
+def raise_sites_without_hint() -> list[str]:
+    """`HTTPException(...)` constructed in app/ instead of AicidError(..., hint=...)."""
+    bad = []
+    for path in sorted((ROOT / "app").rglob("*.py")):
+        if path.name == "errors.py":
+            continue
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.ClassDef) and any(getattr(b, "id", None) == "HTTPException" for b in node.bases):
+                bad.append(f"{path.relative_to(ROOT)}:{node.lineno}")
+            if not isinstance(node, ast.Call):
+                continue
+            name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+            if name == "HTTPException" or (name == "AicidError" and not any(k.arg == "hint" for k in node.keywords)):
+                bad.append(f"{path.relative_to(ROOT)}:{node.lineno}")
+    return bad
+
+
+def test_every_raise_site_has_a_hint():
+    assert raise_sites_without_hint() == []
+
+
+if __name__ == "__main__":
+    print(len(raise_sites_without_hint()))

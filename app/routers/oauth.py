@@ -11,12 +11,14 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Form, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import errors
 from app.core.deps import get_current_user
+from app.core.errors import AicidError
 from app.core.security import hash_password, verify_password
 from app.database import get_db
 from app.models.oauth import OAuthAuthCode, OAuthClient, OAuthToken
@@ -34,7 +36,12 @@ def _validate_scopes(requested: str) -> str:
     parts = set(requested.split())
     invalid = parts - VALID_SCOPES
     if invalid:
-        raise HTTPException(status_code=400, detail=f"Invalid scopes: {invalid}")
+        raise AicidError(
+            400,
+            f"Invalid scopes: {invalid}",
+            hint=f"Drop {', '.join(sorted(invalid))} from scope; the scopes are {', '.join(sorted(VALID_SCOPES))}, space-separated.",
+            section=errors.TOP,
+        )
     return " ".join(parts)
 
 
@@ -90,14 +97,29 @@ async def authorize_page(
 ):
     """Show the authorization consent page."""
     if response_type != "code":
-        raise HTTPException(status_code=400, detail="Only response_type=code is supported")
+        raise AicidError(
+            400,
+            "Only response_type=code is supported",
+            hint=f"Set response_type=code (got {response_type!r}); the authorization-code flow is the only one.",
+            section=errors.TOP,
+        )
 
     result = await db.execute(select(OAuthClient).where(OAuthClient.client_id == client_id))
     client = result.scalar_one_or_none()
     if client is None:
-        raise HTTPException(status_code=400, detail="Unknown client_id")
+        raise AicidError(
+            400,
+            "Unknown client_id",
+            hint=f"No OAuth client has client_id {client_id!r}; use the client_id returned by POST /oauth/clients, or GET /oauth/clients to list yours.",
+            section=errors.TOP,
+        )
     if redirect_uri not in client.redirect_uris.splitlines():
-        raise HTTPException(status_code=400, detail="redirect_uri not allowed")
+        raise AicidError(
+            400,
+            "redirect_uri not allowed",
+            hint=f"{redirect_uri!r} is not among the redirect URIs registered for this client; send one of them exactly, character for character.",
+            section=errors.TOP,
+        )
 
     return templates.TemplateResponse(
         request,
@@ -126,13 +148,23 @@ async def authorize_submit(
     result = await db.execute(select(OAuthClient).where(OAuthClient.client_id == client_id))
     client = result.scalar_one_or_none()
     if client is None or redirect_uri not in client.redirect_uris.splitlines():
-        raise HTTPException(status_code=400, detail="Invalid client or redirect_uri")
+        raise AicidError(
+            400,
+            "Invalid client or redirect_uri",
+            hint="Resubmit the consent form from the page GET /oauth/authorize rendered; client_id and redirect_uri must be those of a registered client.",
+            section=errors.TOP,
+        )
 
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     from app.core.security import verify_password as vp
     if not user or not vp(password, user.hashed_password):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+        raise AicidError(
+            401,
+            "Invalid credentials",
+            hint="This e-mail and password do not match an account with a password; check them, or set a password on the account first.",
+            section=errors.TOP,
+        )
 
     code = secrets.token_urlsafe(32)
     auth_code = OAuthAuthCode(
@@ -162,12 +194,22 @@ async def token_exchange(
     db: AsyncSession = Depends(get_db),
 ):
     if grant_type != "authorization_code":
-        raise HTTPException(status_code=400, detail="Only authorization_code grant is supported")
+        raise AicidError(
+            400,
+            "Only authorization_code grant is supported",
+            hint=f"Set grant_type=authorization_code (got {grant_type!r}).",
+            section=errors.TOP,
+        )
 
     result = await db.execute(select(OAuthClient).where(OAuthClient.client_id == client_id))
     client = result.scalar_one_or_none()
     if client is None or not verify_password(client_secret, client.client_secret_hash):
-        raise HTTPException(status_code=401, detail="Invalid client credentials")
+        raise AicidError(
+            401,
+            "Invalid client credentials",
+            hint="client_id and client_secret must be the pair POST /oauth/clients returned; the secret is shown only once, so create a new client if it is lost.",
+            section=errors.TOP,
+        )
 
     result = await db.execute(select(OAuthAuthCode).where(OAuthAuthCode.code == code))
     auth_code = result.scalar_one_or_none()
@@ -178,7 +220,12 @@ async def token_exchange(
         or auth_code.redirect_uri != redirect_uri
         or auth_code.expires_at < datetime.now(timezone.utc)
     ):
-        raise HTTPException(status_code=400, detail="Invalid or expired authorization code")
+        raise AicidError(
+            400,
+            "Invalid or expired authorization code",
+            hint="An authorization code works once, within 10 minutes, for the client and redirect_uri it was issued to; send the same redirect_uri as in /oauth/authorize, or restart the authorization.",
+            section=errors.TOP,
+        )
 
     auth_code.used = True
     access_token = secrets.token_urlsafe(48)

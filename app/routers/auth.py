@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Form, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
@@ -8,8 +8,10 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core import errors
 from app.core.deps import get_current_user
 from app.core.email import EmailDeliveryError, send_email
+from app.core.errors import AicidError
 from app.core.security import (
     create_access_token,
     create_browser_session_token,
@@ -89,9 +91,16 @@ async def _create_auth_challenge(
     return token
 
 
-class AuthChallengeError(HTTPException):
+class AuthChallengeError(AicidError):
     def __init__(self, *, used_at: datetime | None = None) -> None:
-        super().__init__(status_code=401, detail="Invalid or expired login challenge")
+        if used_at is not None:
+            hint = f"This code was already used at {used_at.isoformat()} and works only once; request a new one."
+        else:
+            hint = (
+                "This code is unknown or older than its lifetime; copy it exactly from the latest e-mail, "
+                "or request a new one."
+            )
+        super().__init__(401, "Invalid or expired login challenge", hint=hint, section=errors.EMAIL_AUTH)
         self.used_at = used_at
 
 
@@ -111,7 +120,12 @@ async def _consume_auth_challenge(*, token: str, purpose: str, db: AsyncSession)
 
     user = await _get_active_user(challenge.email, db)
     if user is None:
-        raise HTTPException(status_code=401, detail="User not found")
+        raise AicidError(
+            401,
+            "User not found",
+            hint="The account this code was sent to no longer exists or is disabled; register again with POST /auth/register.",
+            section=errors.EMAIL_AUTH,
+        )
 
     challenge.used_at = now
     # the operator just proved control of the email: publish registrations awaiting that proof
@@ -176,7 +190,12 @@ def _set_browser_session_cookie(response: RedirectResponse, token: str) -> None:
 async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User).where(User.email == body.email))
     if result.scalar_one_or_none():
-        raise HTTPException(status_code=400, detail="Email already registered")
+        raise AicidError(
+            400,
+            "Email already registered",
+            hint="An account already exists for this e-mail; sign in to it instead: POST /auth/email/request with this e-mail sends a login code.",
+            section=errors.EMAIL_AUTH,
+        )
     user = User(
         email=body.email,
         hashed_password=hash_password(body.password),
@@ -212,9 +231,11 @@ async def request_email_login(body: EmailLoginRequest, db: AsyncSession = Depend
             body_text,
         )
     except EmailDeliveryError:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=EMAIL_DELIVERY_FAILED_DETAIL,
+        raise AicidError(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            EMAIL_DELIVERY_FAILED_DETAIL,
+            hint="The mail service did not confirm delivery; wait a minute and resend the same request.",
+            section=errors.EMAIL_AUTH,
         )
 
     challenge_token = token if settings.ENVIRONMENT != "production" else None
@@ -359,9 +380,14 @@ async def login(form: OAuth2PasswordRequestForm = Depends(), db: AsyncSession = 
     result = await db.execute(select(User).where(User.email == form.username))
     user = result.scalar_one_or_none()
     if not user or not user.hashed_password or not verify_password(form.password, user.hashed_password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
+        raise AicidError(
+            status.HTTP_401_UNAUTHORIZED,
+            "Incorrect email or password",
+            hint=(
+                "This e-mail and password do not match an account with a password; accounts made by e-mail code "
+                "have none: request a new code with POST /auth/email/request instead."
+            ),
+            section=errors.EMAIL_AUTH,
             headers={"WWW-Authenticate": "Bearer"},
         )
     return Token(
@@ -374,11 +400,21 @@ async def login(form: OAuth2PasswordRequestForm = Depends(), db: AsyncSession = 
 async def refresh(body: TokenRefresh, db: AsyncSession = Depends(get_db)):
     email = decode_token(body.refresh_token, expected_type="refresh")
     if not email:
-        raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
+        raise AicidError(
+            401,
+            "Invalid or expired refresh token",
+            hint="Send the refresh_token (not the access_token) from your last login; if it expired, request a new code with POST /auth/email/request.",
+            section=errors.EMAIL_AUTH,
+        )
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if not user or not user.is_active:
-        raise HTTPException(status_code=401, detail="User not found")
+        raise AicidError(
+            401,
+            "User not found",
+            hint="The account of this refresh token no longer exists or is disabled; register again or request a new code with POST /auth/email/request.",
+            section=errors.EMAIL_AUTH,
+        )
     return Token(
         access_token=create_access_token(user.email),
         refresh_token=create_refresh_token(user.email),

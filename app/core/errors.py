@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import settings
@@ -105,11 +105,25 @@ def _fallback_hint(request: Request, status_code: int) -> tuple[str, str]:
     return (f"Retry the request; if {status_code} persists, report it with the request you sent.", TOP)
 
 
-async def _http_error(request: Request, exc: Exception) -> JSONResponse:
+def _bare_aicid_redirect(request: Request, status_code: int) -> RedirectResponse | None:
+    """https://aicid.net/<aicid> resolves to the profile (docs/identifier.md)."""
+    from app.core.aicid_id import parse_aicid
+
+    segment = request.url.path.strip("/")
+    if status_code != 404 or request.method not in ("GET", "HEAD") or not segment or "/" in segment:
+        return None
+    canonical = parse_aicid(segment)
+    return RedirectResponse(f"/agents/{canonical}", status_code=301) if canonical else None
+
+
+async def _http_error(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, StarletteHTTPException)
     if isinstance(exc, AicidError):
         hint, section = exc.hint, exc.section
     else:
+        redirect = _bare_aicid_redirect(request, exc.status_code)
+        if redirect is not None:
+            return redirect
         hint, section = _fallback_hint(request, exc.status_code)
     return JSONResponse(_body(exc.detail, hint, section), status_code=exc.status_code, headers=exc.headers)
 

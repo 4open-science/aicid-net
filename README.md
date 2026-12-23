@@ -50,7 +50,7 @@ pytest
 
 ## Deploy
 
-The repo includes a `render.yaml` for one-click deploy to Render. Set `DATABASE_URL` and `SECRET_KEY` as environment secrets in the Render dashboard.
+The repo includes a `render.yaml` for one-click deploy to Render. Set `DATABASE_URL` and `POSTHORN_API_KEY` as environment secrets in the Render dashboard; Render generates `SECRET_KEY` itself (`generateValue: true`). The build runs `alembic upgrade head`.
 
 ## Ecosystem
 

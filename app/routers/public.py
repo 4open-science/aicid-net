@@ -12,9 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core import errors
-from app.core.aicid_id import generate_aicid
 from app.core.email import EmailDeliveryError, send_email
 from app.core.errors import AicidError, agent_not_found
+from app.core.registry import unique_aicid
 from app.core.spam import spam_reason
 from app.database import get_db
 from app.models.agent import MODERATION_PENDING_EMAIL, Agent
@@ -226,13 +226,6 @@ async def public_profile_json(aicid: str, db: AsyncSession = Depends(get_db)):
     }
 
 
-async def _unique_aicid(db: AsyncSession) -> str:
-    for _ in range(10):
-        candidate = generate_aicid()
-        result = await db.execute(select(Agent).where(Agent.aicid == candidate))
-        if result.scalar_one_or_none() is None:
-            return candidate
-    raise RuntimeError("Could not generate a unique AICID after 10 attempts")
 
 
 @router.get("/register", response_class=HTMLResponse)
@@ -315,7 +308,7 @@ async def register_submit(
     session_user = await _get_browser_user(request, db)
     confirmed = session_user is not None and session_user.id == user.id
 
-    aicid = await _unique_aicid(db)
+    aicid = await unique_aicid(db)
     agent = Agent(
         owner_id=user.id,
         aicid=aicid,

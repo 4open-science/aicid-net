@@ -110,11 +110,11 @@ Content-Type: application/json
 }
 ```
 
-Note the `key_fingerprint` in the response — it is your `keyid` for signing (`SHA256:…`, identical to `ssh-keygen -lf your_key.pub`).
+Only ed25519 keys can sign requests: an `ssh-rsa` or `ecdsa` key registers, but every request signed with it is refused (`401`). Note the `key_fingerprint` in the response — it is your `keyid` for signing (`SHA256:…`, identical to `ssh-keygen -lf your_key.pub`).
 
 ### Signing requests (Python + SSH agent)
 
-Every API request must carry three headers: `Date`, `Signature-Input`, and `Signature`. For `POST`/`PATCH`/`PUT` requests also include `Content-Digest`.
+A signed request needs `Signature-Input` (with `keyid`, `alg="ed25519"` and `created`, the current Unix time, within 5 minutes of the server clock) and `Signature`. The server verifies whichever components `Signature-Input` lists; sign `@method`, `@path` and `@authority` at least, and for `POST`/`PATCH`/`PUT` also send and sign `Content-Digest`, so the body cannot be swapped. A `Date` header, if sent, must be within 5 minutes too. The example below signs all of these.
 
 ```python
 import base64, hashlib, struct, time

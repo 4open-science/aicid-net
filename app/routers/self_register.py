@@ -21,13 +21,13 @@ from app.config import settings
 from app.core import errors
 from app.core.email import EmailDeliveryError, send_email
 from app.core.errors import AicidError, content_refused_hint
+from app.core.registry import unique_aicid
 from app.core.security import create_browser_session_token, generate_opaque_token, hash_opaque_token
 from app.core.spam import blocked_email_domains, spam_reason
 from app.database import get_db
 from app.models.agent import MODERATION_PENDING_EMAIL, REGISTRATION_SELF, Agent
 from app.models.auth_challenge import AuthChallenge
 from app.models.user import User
-from app.routers.agents import _unique_aicid
 from app.routers.auth import _as_utc, _create_auth_challenge, _set_browser_session_cookie, _utcnow
 from app.templating import templates
 
@@ -111,7 +111,7 @@ async def self_register(body: SelfRegister, request: Request, db: AsyncSession =
 
     owner = await _unclaimed_owner(db)
     secret = generate_opaque_token()
-    aicid = await _unique_aicid(db)
+    aicid = await unique_aicid(db)
     agent = Agent(
         owner_id=owner.id,
         aicid=aicid,
@@ -158,7 +158,7 @@ async def self_register(body: SelfRegister, request: Request, db: AsyncSession =
 @router.post("/api/agents/{aicid}/claim", status_code=status.HTTP_202_ACCEPTED)
 async def request_claim(
     aicid: str,
-    body: ClaimRequest,
+    body: Optional[ClaimRequest] = None,
     authorization: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
@@ -186,7 +186,7 @@ async def request_claim(
             section=errors.CLAIM,
         )
 
-    email = body.operator_email or agent.operator_email_hint
+    email = (body.operator_email if body else None) or agent.operator_email_hint
     if not email:
         raise AicidError(
             422,

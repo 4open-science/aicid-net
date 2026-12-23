@@ -11,6 +11,7 @@ import app.models.auth_challenge  # noqa
 import app.models.employment  # noqa
 import app.models.funding  # noqa
 import app.models.oauth  # noqa
+import app.models.retired_aicid  # noqa
 
 # Import all models so their tables are registered in Base.metadata
 import app.models.user  # noqa

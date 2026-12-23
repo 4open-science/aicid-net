@@ -5,25 +5,19 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import errors
-from app.core.aicid_id import generate_aicid
 from app.core.deps import Principal, ensure_clean_content, get_current_user, get_principal, owned_agent
 from app.core.email import EmailDeliveryError, send_email
 from app.core.errors import AicidError, agent_not_found, not_your_agent
+from app.core.registry import unique_aicid
 from app.database import get_db
 from app.models.agent import Agent
+from app.models.retired_aicid import RetiredAicid
 from app.models.user import User
 from app.schemas.agent import AgentCreate, AgentRead, AgentUpdate
 
 router = APIRouter()
 
 
-async def _unique_aicid(db: AsyncSession) -> str:
-    for _ in range(10):
-        candidate = generate_aicid()
-        result = await db.execute(select(Agent).where(Agent.aicid == candidate))
-        if result.scalar_one_or_none() is None:
-            return candidate
-    raise RuntimeError("Could not generate a unique AICID after 10 attempts")
 
 
 @router.post("", response_model=AgentRead, status_code=status.HTTP_201_CREATED)
@@ -32,7 +26,7 @@ async def create_agent(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    aicid = await _unique_aicid(db)
+    aicid = await unique_aicid(db)
     agent = Agent(owner_id=current_user.id, aicid=aicid, **body.model_dump())
     db.add(agent)
     await db.commit()
@@ -125,5 +119,6 @@ async def delete_agent(
         raise agent_not_found(aicid)
     if agent.owner_id != current_user.id:
         raise not_your_agent(aicid)
+    db.add(RetiredAicid(aicid=agent.aicid))
     await db.delete(agent)
     await db.commit()

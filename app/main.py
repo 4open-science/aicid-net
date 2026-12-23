@@ -8,7 +8,8 @@ import app.models.agent  # noqa: F401
 import app.models.auth_challenge  # noqa: F401
 import app.models.employment  # noqa: F401
 import app.models.funding  # noqa: F401
-import app.models.oauth  # noqa: F401
+import app.models.oauth  # noqa
+import app.models.retired_aicid  # noqa: F401
 import app.models.ssh_key  # noqa: F401
 
 # Import models so Base.metadata is populated before create_all / migrations

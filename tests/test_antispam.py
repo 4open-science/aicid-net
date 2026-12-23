@@ -231,4 +231,4 @@ async def test_form_refusal_says_which_field_to_fix(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_honeypot_refusal_has_a_hint(client: AsyncClient):
     resp = await client.post("/register", data=_form(contact_website="http://spam.example"))
-    assert b"contact_website" in resp.content.split(b'class="form-hint"', 1)[-1]
+    assert b"contact_website" in resp.content.split(b'form-refusal-hint', 1)[1]

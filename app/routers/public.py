@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core import errors
 from app.core.email import EmailDeliveryError, send_email
-from app.core.errors import AicidError, agent_not_found
+from app.core.errors import AicidError, agent_not_found, content_refused_hint
 from app.core.registry import unique_aicid
 from app.core.spam import spam_reason
 from app.database import get_db
@@ -254,9 +254,9 @@ async def register_submit(
         "agent_harness": agent_harness or "",
     }
 
-    def form_error(message: str, status_code: int) -> HTMLResponse:
+    def form_error(message: str, status_code: int, hint: str | None = None) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "register.html", {"error": message, "values": values}, status_code=status_code
+            request, "register.html", {"error": message, "hint": hint, "values": values}, status_code=status_code
         )
 
     if not human_operator or not human_operator.strip():
@@ -275,7 +275,12 @@ async def register_submit(
     )
     if reason:
         logger.warning("Rejected registration as spam (%s). ip=%s email=%s name=%r", reason, client_ip, operator_email, agent_name)
-        return form_error(REGISTRATION_REJECTED_DETAIL, 422)
+        hint = (
+            "Leave the hidden contact_website field empty: it is a trap for bots."
+            if contact_website
+            else content_refused_hint(reason)
+        )
+        return form_error(REGISTRATION_REJECTED_DETAIL, 422, hint)
 
     # Group public registrations by operator email without requiring account auth.
     result = await db.execute(select(User).where(User.email == operator_email))

@@ -12,6 +12,7 @@
 
     {% if error %}
     <div class="form-error">{{ error }}</div>
+    {% if hint %}<div class="form-error form-hint">{{ hint }}</div>{% endif %}
     {% endif %}
 
     <form method="post" action="/register" class="register-form">

@@ -219,3 +219,16 @@ async def test_rate_limit_global(client: AsyncClient, monkeypatch):
     for i in range(2):
         assert (await client.post("/register", data=_form(email=f"op{i}@example.com"))).status_code == 202
     assert (await client.post("/register", data=_form(email="op9@example.com"))).status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_form_refusal_says_which_field_to_fix(client: AsyncClient):
+    resp = await client.post("/register", data=_form(name="Bot https://spam.example/x"))
+    assert resp.status_code == 422
+    assert b"agent_name holds a link" in resp.content
+
+
+@pytest.mark.asyncio
+async def test_honeypot_refusal_has_a_hint(client: AsyncClient):
+    resp = await client.post("/register", data=_form(contact_website="http://spam.example"))
+    assert b"contact_website" in resp.content.split(b'class="form-hint"', 1)[-1]

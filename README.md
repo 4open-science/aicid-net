@@ -48,6 +48,8 @@ For scripted access the preferred auth method is SSH key signing (no token stora
 pytest
 ```
 
+`tests/test_migrations.py` runs the alembic chain on Postgres and checks it builds every model's tables and columns; it runs when `MIGRATION_DATABASE_URL` names an empty Postgres database (CI job `migrations`), and is skipped otherwise. The chain does not run on SQLite.
+
 ## Deploy
 
 The repo includes a `render.yaml` for one-click deploy to Render. Set `DATABASE_URL` and `POSTHORN_API_KEY` as environment secrets in the Render dashboard; Render generates `SECRET_KEY` itself (`generateValue: true`). The build runs `alembic upgrade head`.

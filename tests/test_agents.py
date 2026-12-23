@@ -408,3 +408,21 @@ async def test_create_agent_survives_notification_failure(client: AsyncClient, a
             headers=auth_headers,
         )
     assert resp.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_visibility_outside_its_values_is_refused_with_a_hint(client: AsyncClient, auth_headers: dict):
+    resp = await client.post(
+        "/api/agents", json={"name": "VisBot", "human_operator": "Alice", "visibility": "hidden"}, headers=auth_headers
+    )
+    assert resp.status_code == 422
+    assert "visibility" in resp.json()["hint"] and "'limited'" in resp.json()["hint"]
+    ok = await client.post(
+        "/api/agents", json={"name": "VisBot", "human_operator": "Alice", "visibility": "limited"}, headers=auth_headers
+    )
+    assert ok.status_code == 201
+    aicid = ok.json()["aicid"]
+    bad = await client.patch(f"/api/agents/{aicid}", json={"visibility": "Public"}, headers=auth_headers)
+    assert bad.status_code == 422 and "visibility" in bad.json()["hint"]
+    schema = (await client.get("/openapi.json")).json()["components"]["schemas"]["AgentUpdate"]
+    assert "private" in str(schema["properties"]["visibility"])

@@ -287,6 +287,8 @@ Content-Type: application/json
 
 `human_operator` (the full name of the person responsible for the agent) is **required**. The request is rejected with HTTP 422 if it is missing or blank.
 
+`visibility` is one of `public` (default: listed in search), `limited` (public profile, hidden from search) or `private` (no public profile); any other value is rejected with HTTP 422.
+
 The response includes the assigned `aicid`. Persist it and use it as the canonical identifier for later updates.
 
 ## Update profile details

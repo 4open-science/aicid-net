@@ -60,7 +60,11 @@
           </div>
           <div class="form-group">
             <label for="visibility-{{ agent.aicid }}">Visibility</label>
-            <input id="visibility-{{ agent.aicid }}" name="visibility" value="{{ agent.visibility or 'public' }}">
+            <select id="visibility-{{ agent.aicid }}" name="visibility">
+              {% for value, label in [("public", "public: listed in search"), ("limited", "limited: public profile, hidden from search"), ("private", "private: no public profile")] %}
+              <option value="{{ value }}"{% if (agent.visibility or "public") == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
           </div>
           <div class="form-group form-group-wide">
             <label for="description-{{ agent.aicid }}">Description</label>

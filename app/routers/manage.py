@@ -1,4 +1,5 @@
 import secrets
+from typing import get_args
 from urllib.parse import quote, urlencode
 
 import httpx
@@ -14,6 +15,7 @@ from app.database import get_db
 from app.models.agent import Agent
 from app.models.ssh_key import SSHKey
 from app.models.user import User
+from app.schemas.agent import Visibility
 from app.templating import templates
 
 router = APIRouter()
@@ -107,7 +109,9 @@ async def update_agent_from_browser(
     agent.agent_discord = agent_discord.strip() or None
     agent.agent_twitter = agent_twitter.strip() or None
     agent.agent_url = agent_url.strip() or None
-    agent.visibility = visibility.strip() or "public"
+    # the form offers only these values; anything else keeps the current one
+    if visibility.strip() in get_args(Visibility):
+        agent.visibility = visibility.strip()
 
     await db.commit()
     return RedirectResponse(url=f"/manage?updated={aicid}", status_code=303)

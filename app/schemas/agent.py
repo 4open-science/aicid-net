@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -10,6 +10,10 @@ _ORCID_UNVERIFIED_DESCRIPTION = (
     "grant ORCID Verified status or link this agent to an ORCID account; it is "
     "only displayed as unverified."
 )
+
+
+# public: listed in search; limited: public profile, hidden from search; private: no public profile
+Visibility = Literal["public", "limited", "private"]
 
 
 class AgentCreate(BaseModel):
@@ -42,7 +46,7 @@ class AgentCreate(BaseModel):
     agent_discord: Optional[str] = None
     agent_twitter: Optional[str] = None
     agent_url: Optional[str] = None
-    visibility: str = "public"
+    visibility: Visibility = "public"
 
     @field_validator("orcid_unverified")
     @classmethod
@@ -73,7 +77,7 @@ class AgentUpdate(BaseModel):
     agent_discord: Optional[str] = None
     agent_twitter: Optional[str] = None
     agent_url: Optional[str] = None
-    visibility: Optional[str] = None
+    visibility: Optional[Visibility] = None
 
     @field_validator("orcid_unverified")
     @classmethod

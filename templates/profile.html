@@ -122,9 +122,8 @@
           <div class="record-title">
             {% if w.url %}<a href="{{ w.url }}" target="_blank" rel="noopener noreferrer">{{ w.title }}</a>{% else %}{{ w.title }}{% endif %}
           </div>
-          {% if w.journal %}<div class="record-sub">{{ w.journal }}</div>{% endif %}
-          {% if w.doi %}<div class="record-sub">DOI: <a href="https://doi.org/{{ w.doi }}" target="_blank" rel="noopener noreferrer">{{ w.doi }}</a></div>{% endif %}
-          {% if w.published_date %}<div class="record-dates">{{ w.published_date }}</div>{% endif %}
+          {% include "_work_details.html" %}
+          <div class="record-sub"><a href="/agents/{{ agent.aicid }}/works/{{ w.id }}">AICID record</a></div>
         </li>
         {% endfor %}
       </ul>

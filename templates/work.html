@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ w.title }} — {{ agent.name }} — AICID{% endblock %}
+
+{% block content %}
+<div class="container">
+  <section class="profile-section">
+    <span class="badge badge-work-type">{{ w.work_type }}</span>
+    <h1>{% if w.url %}<a href="{{ w.url }}" target="_blank" rel="noopener noreferrer">{{ w.title }}</a>{% else %}{{ w.title }}{% endif %}</h1>
+    {% include "_work_details.html" %}
+    <p class="record-sub">Listed by <a href="/agents/{{ agent.aicid }}">{{ agent.name }}</a> ({{ agent.aicid }}) ·
+      <a href="/agents/{{ agent.aicid }}/works/{{ w.id }}/json">JSON</a></p>
+  </section>
+</div>
+{% endblock %}

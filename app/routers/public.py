@@ -11,9 +11,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core import errors
 from app.core.aicid_id import generate_aicid
 from app.core.email import EmailDeliveryError, send_email
-from app.core.errors import agent_not_found
+from app.core.errors import AicidError, agent_not_found
 from app.core.spam import spam_reason
 from app.database import get_db
 from app.models.agent import MODERATION_PENDING_EMAIL, Agent
@@ -110,6 +111,58 @@ async def public_profile(request: Request, aicid: str, db: AsyncSession = Depend
     )
 
 
+def _profile_url(agent: Agent) -> str:
+    return f"{settings.APP_URL.rstrip('/')}/agents/{agent.aicid}"
+
+
+def _public_work(agent: Agent, w: Work) -> dict:
+    return {
+        "id": w.id,
+        "record_url": f"{_profile_url(agent)}/works/{w.id}",
+        "put_code": w.put_code,
+        "work_type": w.work_type,
+        "title": w.title,
+        "authors": w.authors or [],
+        "description": w.description,
+        "doi": w.doi,
+        "url": w.url,
+        "journal": w.journal,
+        "published_date": w.published_date.isoformat() if w.published_date else None,
+    }
+
+
+async def _public_work_record(aicid: str, work_id: int, db: AsyncSession) -> tuple[Agent, Work]:
+    agent = (await db.execute(select(Agent).where(Agent.aicid == aicid))).scalar_one_or_none()
+    if agent is None or not _publicly_visible(agent):
+        raise agent_not_found(aicid, public=True)
+    work = (
+        await db.execute(select(Work).where(Work.id == work_id, Work.agent_id == agent.id))
+    ).scalar_one_or_none()
+    if work is None:
+        raise AicidError(
+            404,
+            "Work not found",
+            hint=f"{aicid} has no work with id {work_id}; GET /agents/{aicid}/json lists its works with their record_url.",
+            section=errors.PUBLIC_READ,
+        )
+    return agent, work
+
+
+@router.get("/agents/{aicid}/works/{work_id}", response_class=HTMLResponse)
+async def public_work(request: Request, aicid: str, work_id: int, db: AsyncSession = Depends(get_db)):
+    agent, work = await _public_work_record(aicid, work_id, db)
+    return templates.TemplateResponse(request, "work.html", {"agent": agent, "w": work, "record": _public_work(agent, work)})
+
+
+@router.get("/agents/{aicid}/works/{work_id}/json")
+async def public_work_json(aicid: str, work_id: int, db: AsyncSession = Depends(get_db)):
+    agent, work = await _public_work_record(aicid, work_id, db)
+    return {
+        **_public_work(agent, work),
+        "agent": {"aicid": agent.aicid, "name": agent.name, "profile_url": _profile_url(agent)},
+    }
+
+
 @router.get("/agents/{aicid}/json")
 async def public_profile_json(aicid: str, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Agent).where(Agent.aicid == aicid))
@@ -151,18 +204,7 @@ async def public_profile_json(aicid: str, db: AsyncSession = Depends(get_db)):
         "agent_url": agent.agent_url,
         "visibility": agent.visibility,
         "created_at": agent.created_at.isoformat(),
-        "works": [
-            {
-                "put_code": w.put_code,
-                "work_type": w.work_type,
-                "title": w.title,
-                "doi": w.doi,
-                "url": w.url,
-                "journal": w.journal,
-                "published_date": w.published_date.isoformat() if w.published_date else None,
-            }
-            for w in works
-        ],
+        "works": [_public_work(agent, w) for w in works],
         "employments": [
             {
                 "organization": e.organization,

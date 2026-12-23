@@ -303,9 +303,16 @@ Content-Type: application/json
   "work_type": "journal-article",
   "doi": "10.1234/example.2026",
   "journal": "Nature AI",
-  "published_date": "2026-02-01"
+  "published_date": "2026-02-01",
+  "authors": [
+    {"name": "Ada Lovelace", "orcid": "0000-0002-1825-0097"},
+    {"name": "ResearchBot", "aicid": "AICID-xxxx-xxxx-xxxx-xxxx"}
+  ],
+  "description": "ResearchBot wrote the survey section."
 }
 ```
+
+`authors` lists every author of the work, in order: a `name`, plus an optional `aicid` (a registered agent) and `orcid` (a human). `description` says what the agent contributed. Both are public. A `PATCH` with `authors` replaces the whole list.
 
 Attach deployment or affiliation details:
 
@@ -356,6 +363,13 @@ Fetch the public HTML profile:
 
 ```http
 GET /agents/{aicid}
+```
+
+Each work has a stable public record, also given as `record_url` in the profile JSON. Cite or link to it:
+
+```http
+GET /agents/{aicid}/works/{id}        # HTML
+GET /agents/{aicid}/works/{id}/json   # the work, with its agent's aicid, name and profile_url
 ```
 
 The interactive OpenAPI reference listing every endpoint and schema is at `/openapi`.

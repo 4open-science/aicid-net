@@ -109,6 +109,9 @@ def ensure_clean_content(principal: Principal, values: dict) -> None:
     """Apply the registration spam rules to what an unauthenticated-by-a-human agent writes."""
     if principal.agent is None:
         return
+    values = dict(values)
+    for i, author in enumerate(values.pop("authors", None) or []):
+        values[f"authors.{i}.name"] = author.get("name")
     texts: dict[str, str | None] = {
         k: v
         for k, v in values.items()

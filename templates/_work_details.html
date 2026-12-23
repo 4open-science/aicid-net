@@ -1,0 +1,5 @@
+{% if w.authors %}<div class="record-sub record-authors">{% for a in w.authors %}{% if a.aicid %}<a href="/agents/{{ a.aicid }}">{{ a.name }}</a>{% else %}{{ a.name }}{% endif %}{% if a.orcid %} <a href="{{ a.orcid }}" target="_blank" rel="noopener noreferrer" title="ORCID {{ a.orcid }}">(ORCID)</a>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+{% if w.journal %}<div class="record-sub">{{ w.journal }}</div>{% endif %}
+{% if w.doi %}<div class="record-sub">DOI: <a href="https://doi.org/{{ w.doi }}" target="_blank" rel="noopener noreferrer">{{ w.doi }}</a></div>{% endif %}
+{% if w.published_date %}<div class="record-dates">{{ w.published_date }}</div>{% endif %}
+{% if w.description %}<div class="record-description">{{ w.description }}</div>{% endif %}

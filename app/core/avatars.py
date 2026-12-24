@@ -41,6 +41,21 @@ def _crop_box(crop: str, width: int, height: int) -> tuple[int, int, int, int]:
     return left, top, left + side, top + side
 
 
+def _rgba(source: Image.Image) -> Image.Image:
+    if source.mode != "I;16":
+        return source.convert("RGBA")
+
+    # Pillow clips 16-bit grayscale samples at 255 instead of scaling them.
+    gray = source.point(lambda value: value * (1 / 256)).convert("L")
+    transparent = gray.info.pop("transparency", None)
+    if transparent is not None:
+        # PNG tRNS matches a full 16-bit sample, not every shade with the same high byte.
+        alpha = [255] * 65536
+        alpha[transparent] = 0
+        gray.putalpha(source.convert("I").point(alpha, mode="L"))
+    return gray.convert("RGBA")
+
+
 def normalize_avatar(raw: bytes, content_type: str, crop: str | None = None) -> bytes:
     if len(raw) > MAX_BYTES:
         raise image_error(413, TOO_LARGE)
@@ -55,9 +70,13 @@ def normalize_avatar(raw: bytes, content_type: str, crop: str | None = None) -> 
                 raise image_error(415, "Animated avatars are not supported.")
             if max(image.size) > MAX_SIDE or image.width * image.height > MAX_PIXELS:
                 raise image_error(422, "Avatar dimensions are too large.")
+            # Some browsers ignore WebP orientation, even for a crop that fits
+            # both coordinate systems. Never guess which pixels the user saw.
+            if crop is not None and image.format == "WEBP" and image.getexif().get(274, 1) != 1:
+                raise image_error(415, "Cannot crop this WebP with EXIF orientation. Export it as PNG and try again.")
             ImageOps.exif_transpose(image, in_place=True)
             source = image if crop is None else image.crop(_crop_box(crop, image.width, image.height))
-            thumb = ImageOps.fit(source.convert("RGBA"), (256, 256), method=Image.Resampling.LANCZOS)
+            thumb = ImageOps.fit(_rgba(source), (256, 256), method=Image.Resampling.LANCZOS)
             thumb.info.clear()
             output = BytesIO()
             thumb.save(output, "WEBP", quality=85)

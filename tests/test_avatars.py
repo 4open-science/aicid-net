@@ -171,6 +171,66 @@ async def browser_form(client):
     return {"csrf": csrf}
 
 
+async def test_oriented_webp_cannot_save_a_different_crop(client, agent):
+    source = Image.new("RGB", (120, 60), "red")
+    source.paste("blue", (0, 30, 120, 60))
+    data = await browser_form(client)
+
+    def webp(orientation):
+        exif = Image.Exif()
+        exif[274] = orientation
+        buf = BytesIO()
+        source.save(buf, "WEBP", lossless=True, exif=exif)
+        return {"avatar": ("bands.webp", buf.getvalue(), "image/webp")}
+
+    # The upper left square is in bounds both before and after a quarter turn.
+    # Chromium shows red there, whereas applying orientation 6 makes it blue.
+    data["crop"] = "0,0,30"
+    assert (await client.post(WEB, data=data, files=webp(1))).status_code == 303
+    before = await client.get(PUBLIC)
+    with Image.open(BytesIO(before.content)) as thumb:
+        assert thumb.getpixel((128, 128))[0] > 220
+    for orientation in (2, 3, 4, 5, 6, 7, 8):
+        response = await client.post(WEB, data=data, files=webp(orientation), headers={"Accept": "application/json"})
+        assert response.status_code == 415
+        assert "orientation" in response.json()["detail"]
+    assert (await client.get(PUBLIC)).content == before.content
+    # No browser coordinates to reconcile when the API requests a center crop.
+    headers = {**bearer(), "Content-Type": "image/webp"}
+    assert (await client.put(API, content=webp(6)["avatar"][1], headers=headers)).status_code == 204
+    with Image.open(BytesIO((await client.get(PUBLIC)).content)) as thumb:
+        assert thumb.getpixel((32, 128))[2] > 220
+        assert thumb.getpixel((224, 128))[0] > 220
+
+
+async def test_grayscale_16bit_png_upload_and_crop(client, agent):
+    source = Image.new("I;16", (256, 256))
+    for i, level in enumerate((0x1111, 0x4444, 0x8888, 0xCCCC)):
+        source.paste(level, (i * 64, 0, (i + 1) * 64, 256))
+    buf = BytesIO()
+    source.save(buf, "PNG")
+    assert (await client.put(API, content=buf.getvalue(), headers=bearer())).status_code == 204
+    with Image.open(BytesIO((await client.get(PUBLIC)).content)) as thumb:
+        values = [thumb.getpixel((x, 128))[0] for x in (32, 96, 160, 224)]
+        assert values == pytest.approx([17, 68, 136, 204], abs=2)
+    data = await browser_form(client)
+    files = {"avatar": ("bands.png", buf.getvalue(), "image/png")}
+    assert (await client.post(WEB, data={**data, "crop": "64,0,128"}, files=files)).status_code == 303
+    with Image.open(BytesIO((await client.get(PUBLIC)).content)) as thumb:
+        assert thumb.getpixel((64, 128))[0] == pytest.approx(68, abs=2)
+        assert thumb.getpixel((192, 128))[0] == pytest.approx(136, abs=2)
+
+
+def test_grayscale_16bit_transparency_matches_original_samples():
+    source = Image.new("I;16", (256, 256), 0x4444)
+    source.paste(0x4445, (128, 0, 256, 256))
+    buf = BytesIO()
+    source.save(buf, "PNG", transparency=0x4444)
+    with Image.open(BytesIO(normalize_avatar(buf.getvalue(), "image/png"))) as thumb:
+        assert thumb.getpixel((64, 128))[3] == 0
+        assert thumb.getpixel((192, 128))[3] == 255
+
+
 async def test_five_mib_upload_stores_only_thumbnail(client, agent):
     payload = image().ljust(5 * 1024 * 1024, b"\0")
     assert (await client.put(API, headers=bearer(), content=payload)).status_code == 204

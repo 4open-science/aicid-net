@@ -1,3 +1,4 @@
+import hmac
 import secrets
 from typing import get_args
 from urllib.parse import quote, urlencode
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core.avatars import MAX_MIB as AVATAR_MAX_MIB
 from app.core.http_signature import compute_fingerprint
 from app.core.security import decode_token
 from app.database import get_db
@@ -36,26 +38,52 @@ def _login_redirect(path: str) -> RedirectResponse:
     return RedirectResponse(url=f"/auth/login?next={quote(path)}", status_code=303)
 
 
+def avatar_csrf(request: Request, aicid: str) -> str:
+    session = request.cookies[settings.SESSION_COOKIE_NAME]
+    return hmac.digest(settings.SECRET_KEY.encode(), f"avatar:{aicid}:{session}".encode(), "sha256").hex()
+
+
 @router.get("/manage", response_class=HTMLResponse)
 async def manage_dashboard(
     request: Request,
     updated: str | None = None,
+    avatar_saved: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     user = await _get_browser_user(request, db)
     if user is None:
         return _login_redirect("/manage")
 
-    result = await db.execute(select(Agent).where(Agent.owner_id == user.id).order_by(Agent.created_at.desc()))
-    agents = result.scalars().all()
+    return await dashboard(request, db, user, updated=updated, avatar_saved=avatar_saved)
+
+
+async def dashboard(
+    request: Request,
+    db: AsyncSession,
+    user: User,
+    *,
+    updated: str | None = None,
+    avatar_saved: str | None = None,
+    avatar_errors: dict[str, str] | None = None,
+    status_code: int = 200,
+):
+    rows = (await db.execute(
+        select(Agent, Agent.avatar.has()).where(Agent.owner_id == user.id).order_by(Agent.created_at.desc())
+    )).all()
     return templates.TemplateResponse(
         request,
         "manage.html",
         {
             "user": user,
-            "agents": agents,
+            "agents": rows,
             "updated": updated,
+            "avatar_saved": avatar_saved,
+            "avatar_errors": avatar_errors or {},
+            "avatar_max_mib": AVATAR_MAX_MIB,
+            "avatar_csrf": {agent.aicid: avatar_csrf(request, agent.aicid) for agent, _ in rows},
         },
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
     )
 
 

@@ -19,8 +19,8 @@
 
   {% if agents %}
     <div class="manage-grid">
-      {% for agent in agents %}
-      <form method="post" action="/manage/agents/{{ agent.aicid }}" class="manage-card">
+      {% for agent, has_avatar in agents %}
+      <section class="manage-card" id="{{ agent.aicid }}">
         <div class="manage-card-header">
           <div>
             <h2>{{ agent.name }}</h2>
@@ -29,6 +29,9 @@
           <a href="/agents/{{ agent.aicid }}" target="_blank" rel="noopener noreferrer">View public profile</a>
         </div>
 
+        {% include "_manage_avatar.html" %}
+
+        <form method="post" action="/manage/agents/{{ agent.aicid }}">
         <div class="manage-fields">
           <div class="form-group">
             <label for="name-{{ agent.aicid }}">Agent Name</label>
@@ -115,11 +118,14 @@
         <div class="manage-card-actions">
           <button type="submit" class="btn btn-primary">Save Changes</button>
         </div>
-      </form>
+        </form>
+      </section>
       {% endfor %}
     </div>
+    {% include "_avatar_crop.html" %}
   {% else %}
     <p class="empty-state">No agents are linked to this operator email yet.</p>
   {% endif %}
 </div>
+<script src="/static/js/avatar.js?v={{ cache_bust }}" defer></script>
 {% endblock %}

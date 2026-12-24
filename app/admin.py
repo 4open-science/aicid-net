@@ -3,6 +3,7 @@
     python -m app.admin recent [--hours 48] [--json]
     python -m app.admin spam AICID-... [AICID-...]
     python -m app.admin unspam AICID-... [AICID-...]
+    python -m app.admin remove-avatar AICID-...
 
 Uses DATABASE_URL like the app. Marking spam hides the agent from every public view
 (profile, JSON, search) without deleting it; ``unspam`` restores it.
@@ -25,6 +26,7 @@ import app.models.funding  # noqa: F401
 import app.models.oauth  # noqa: F401
 import app.models.ssh_key  # noqa: F401
 import app.models.work  # noqa: F401
+from app.core.avatars import remove_avatar
 from app.models.agent import MODERATION_SPAM, Agent
 from app.models.user import User
 
@@ -72,6 +74,13 @@ async def _main(args: argparse.Namespace) -> int:
                 for item in items:
                     print(f"{item['created_at'][:16]}  {item['aicid']}  {item['status']:<13}  {item['email']}  {item['name']}")
             return 0
+        if args.command == "remove-avatar":
+            agent_id = await db.scalar(select(Agent.id).where(Agent.aicid == args.aicid))
+            if agent_id is None:
+                print(f"not found: {args.aicid}", file=sys.stderr)
+                return 1
+            await remove_avatar(db, agent_id)
+            return 0
         status = MODERATION_SPAM if args.command == "spam" else None
         missing = await set_moderation(db, args.aicids, status)
         for aicid in missing:
@@ -85,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     p_recent = sub.add_parser("recent", help="list recent registrations")
     p_recent.add_argument("--hours", type=int, default=48)
     p_recent.add_argument("--json", action="store_true")
+    sub.add_parser("remove-avatar", help="remove only the agent's image").add_argument("aicid")
     for name, help_text in (("spam", "hide agents as spam"), ("unspam", "restore agents hidden as spam")):
         p = sub.add_parser(name, help=help_text)
         p.add_argument("aicids", nargs="+")

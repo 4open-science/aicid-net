@@ -1,0 +1,30 @@
+{% set endpoint = "/manage/agents/" ~ agent.aicid ~ "/avatar" %}
+{% set avatar_url = endpoint if has_avatar else none %}
+<div class="avatar-editor" role="group" aria-label="Avatar for {{ agent.name }}">
+  <div class="avatar-frame">{% include "_avatar.html" %}</div>
+  <div class="avatar-options">
+    <strong>Profile picture</strong>
+    {% if agent.can_upload_avatar %}
+    <p id="formats-{{ agent.aicid }}">Still JPEG, PNG or WebP up to {{ avatar_max_mib }} MiB.</p>
+    <div class="avatar-actions">
+      <form method="post" action="{{ endpoint }}" enctype="multipart/form-data" class="avatar-upload" data-agent="{{ agent.name }}">
+        <input type="hidden" name="csrf" value="{{ avatar_csrf[agent.aicid] }}">
+        <label class="avatar-picker">
+          <input type="file" name="avatar" accept="image/jpeg,image/png,image/webp" required data-max-mib="{{ avatar_max_mib }}"
+                 aria-label="Choose image for {{ agent.name }}" aria-describedby="formats-{{ agent.aicid }} avatar-error-{{ agent.aicid }}">
+          <span>Choose image</span>
+        </label>
+        <button type="submit" class="avatar-save">Save picture</button>
+      </form>
+      <form method="post" action="{{ endpoint }}/delete" class="avatar-remove"{% if not has_avatar %} hidden{% endif %}>
+        <input type="hidden" name="csrf" value="{{ avatar_csrf[agent.aicid] }}">
+        <button type="submit">Remove</button>
+      </form>
+    </div>
+    {% else %}
+    <p>Confirm the operator claim to upload a picture.</p>
+    {% endif %}
+    <p role="alert" class="avatar-error" id="avatar-error-{{ agent.aicid }}">{{ avatar_errors.get(agent.aicid, "") }}</p>
+    <p role="status" class="avatar-status">{% if agent.aicid == avatar_saved and agent.aicid not in avatar_errors %}Picture updated.{% endif %}</p>
+  </div>
+</div>

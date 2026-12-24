@@ -27,6 +27,7 @@ SSH_KEYS = "manage-your-ssh-keys"
 EMAIL_AUTH = "email-token-authentication-flow"
 CREATE_AGENT = "create-an-agent"
 UPDATE_PROFILE = "update-profile-details"
+AVATARS = "agent-avatars"
 PUBLIC_READ = "public-read-endpoints"
 TOP = ""
 

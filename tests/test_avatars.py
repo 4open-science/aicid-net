@@ -1,0 +1,323 @@
+import base64
+import hashlib
+import re
+import time
+from datetime import UTC, datetime
+from email.utils import formatdate
+from io import BytesIO
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from limits.storage import MemoryStorage
+from limits.strategies import FixedWindowRateLimiter
+from PIL import Image
+from sqlalchemy import event, select
+
+from app.config import settings
+from app.core.avatars import MAX_BYTES, normalize_avatar
+from app.core.errors import AicidError
+from app.core.security import create_access_token, create_browser_session_token, hash_opaque_token
+from app.models.agent import Agent, AgentAvatar
+from app.models.user import User
+from app.routers import avatars
+from tests.conftest import test_engine
+
+ID = "AICID-0000-0002-1825-0097"
+OTHER = "AICID-0000-0002-1825-0098"
+PROFILE = f"/agents/{ID}"
+PUBLIC = PROFILE + "/avatar"
+API = "/api" + PUBLIC
+WEB = "/manage" + PUBLIC
+EMAIL = "owner@example.org"
+
+
+def image(fmt="PNG", size=(40, 20), color="red", **kwargs):
+    buffer = BytesIO()
+    Image.new("RGB", size, color).save(buffer, fmt, **kwargs)
+    return buffer.getvalue()
+
+
+def bearer(email=EMAIL):
+    return {"Authorization": f"Bearer {create_access_token(email)}", "Content-Type": "image/png"}
+
+
+@pytest.fixture
+async def agent(db_session, monkeypatch):
+    monkeypatch.setattr(avatars, "_limiter", FixedWindowRateLimiter(MemoryStorage()))
+    owner = User(email=EMAIL, full_name="Owner")
+    db_session.add_all([owner, User(email="other@example.org", full_name="Other")])
+    await db_session.flush()
+    first = Agent(name="First", owner_id=owner.id, aicid=ID)
+    db_session.add_all([first, Agent(name="Second", owner_id=owner.id, aicid=OTHER)])
+    await db_session.commit()
+    return first
+
+
+def test_orientation_center_crop_and_metadata():
+    source = Image.new("RGB", (120, 60), "green")
+    source.paste("red", (30, 0, 60, 60))
+    source.paste("blue", (60, 0, 90, 60))
+    exif = Image.Exif()
+    exif[274], exif[315] = 6, "not part of the thumbnail"
+    buf = BytesIO()
+    source.save(buf, "JPEG", exif=exif)
+    with Image.open(BytesIO(normalize_avatar(buf.getvalue(), "image/jpeg"))) as thumb:
+        assert not thumb.getexif()
+        assert thumb.getpixel((128, 12))[0] > 220
+        assert thumb.getpixel((128, 244))[2] > 220
+    # This square is only in bounds after applying EXIF rotation.
+    with Image.open(BytesIO(normalize_avatar(buf.getvalue(), "image/jpeg", "15,60,30"))) as thumb:
+        assert thumb.getpixel((128, 128))[2] > 220
+        assert not thumb.getexif()
+
+
+@pytest.mark.parametrize("fmt", ["PNG", "WEBP"])
+def test_alpha_preserved_and_animations_rejected(fmt):
+    buf = BytesIO()
+    Image.new("RGBA", (16, 16), (0, 50, 180, 90)).save(buf, fmt)
+    with Image.open(BytesIO(normalize_avatar(buf.getvalue(), Image.MIME[fmt]))) as thumb:
+        assert thumb.getpixel((128, 128))[3] == 90
+    animation = image(fmt, save_all=True, append_images=[Image.new("RGB", (40, 20), "blue")], duration=100)
+    with pytest.raises(AicidError) as err:
+        normalize_avatar(animation, Image.MIME[fmt])
+    assert err.value.status_code == 415
+
+
+async def test_lifecycle_and_visibility(client, agent, db_session):
+    assert (await client.get(PROFILE + "/json")).json()["avatar_url"] is None
+    assert PUBLIC not in (await client.get(PROFILE)).text
+    assert (await client.get(PUBLIC)).status_code == 404
+    assert (await client.put(API, headers=bearer(), content=image())).status_code == 204
+    assert (await client.get(PROFILE + "/json")).json()["avatar_url"] == PUBLIC
+    assert f'src="{PUBLIC}"' in (await client.get(PROFILE)).text
+    assert (await client.get(f"/agents/{OTHER}/avatar")).status_code == 404
+    response = await client.get(PUBLIC)
+    assert response.headers["content-type"] == "image/webp"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "must-revalidate" in response.headers["cache-control"]
+    assert len(response.content) <= 96 * 1024
+    with Image.open(BytesIO(response.content)) as thumb:
+        assert (thumb.size, thumb.format) == ((256, 256), "WEBP")
+    cached = {"If-None-Match": response.headers["etag"]}
+    assert (await client.get(PUBLIC, headers=cached)).status_code == 304
+    agent.visibility = "limited"
+    await db_session.commit()
+    assert (await client.get(PUBLIC)).status_code == 200
+    assert not (await client.get("/search", params={"q": ID})).json()
+    for agent.visibility, agent.moderation_status in [
+        ("private", None),
+        ("public", "spam"),
+        ("public", "pending_email"),
+    ]:
+        await db_session.commit()
+        assert (await client.get(PUBLIC, headers=cached)).status_code == 404
+        private = await client.get(API, headers=bearer())
+        assert private.content == response.content
+        assert private.headers["cache-control"] == "no-store"
+    for _ in range(2):
+        assert (await client.delete(API, headers=bearer())).status_code == 204
+    assert (await client.get(API, headers=bearer())).status_code == 404
+
+
+async def test_rejected_replacement_keeps_original(client, agent):
+    assert (await client.put(API, headers=bearer(), content=image())).status_code == 204
+    before = await client.get(PUBLIC)
+    for content, mime, status in [
+        (b"<svg/>", "image/svg+xml", 415),
+        (image(), "image/jpeg", 415),
+        (b"not an image", "image/png", 422),
+        (image(size=(4097, 1)), "image/png", 422),
+        (image(size=(3000, 3000)), "image/png", 422),
+    ]:
+        result = await client.put(API, headers={**bearer(), "Content-Type": mime}, content=content)
+        assert result.status_code == status and result.json()["hint"]
+
+    async def chunks():
+        yield b"x" * MAX_BYTES
+        yield b"y"
+
+    assert (await client.put(API, headers=bearer(), content=chunks())).status_code == 413
+    assert (await client.get(PUBLIC)).headers["etag"] == before.headers["etag"]
+
+
+async def test_operator_and_agent_access(client, agent, db_session):
+    agent.registration_source = "self"
+    agent.agent_secret_hash = hash_opaque_token("agent-test")
+    await db_session.commit()
+    secret = {**bearer(), "Authorization": "Bearer agent-test"}
+    for headers in [secret, bearer()]:
+        assert (await client.put(API, headers=headers, content=image())).status_code == 403
+    agent.claimed_at = datetime.now(UTC)
+    await db_session.commit()
+    assert (await client.put(API, headers=secret, content=image())).status_code == 204
+    assert (await client.get(API, headers=secret)).status_code == 200
+    for method in ["GET", "PUT", "DELETE"]:
+        assert (await client.request(method, API)).status_code == 401
+        assert (await client.request(method, API, headers=bearer("other@example.org"))).status_code == 403
+        assert (await client.request(method, API.replace(ID, OTHER), headers=secret)).status_code == 403
+    assert (await client.delete(f"/api/agents/{ID}/agent-secret", headers=bearer())).status_code == 204
+    assert (await client.delete(API, headers=secret)).status_code == 401
+    assert (await client.get(PUBLIC)).status_code == 200
+    assert (await client.delete("/api" + PROFILE, headers=bearer())).status_code == 204
+    assert await db_session.scalar(select(AgentAvatar.agent_id)) is None
+
+
+async def browser_form(client):
+    client.cookies.set(settings.SESSION_COOKIE_NAME, create_browser_session_token(EMAIL))
+    html = (await client.get("/manage")).text
+    assert 'data-max-mib="5"' in html
+    csrf = re.search(rf'action="{WEB}"[^>]*>\s*<input type="hidden" name="csrf" value="([^"]+)"', html)[1]
+    return {"csrf": csrf}
+
+
+async def test_five_mib_upload_stores_only_thumbnail(client, agent):
+    payload = image().ljust(5 * 1024 * 1024, b"\0")
+    assert (await client.put(API, headers=bearer(), content=payload)).status_code == 204
+    data = await browser_form(client)
+    files = {"avatar": ("large.png", payload, "image/png")}
+    assert (await client.post(WEB, data={**data, "crop": "10,0,20"}, files=files)).status_code == 303
+    result = await client.get(PUBLIC)
+    assert len(result.content) <= 96 * 1024
+    with Image.open(BytesIO(result.content)) as thumb:
+        assert (thumb.size, thumb.format) == ((256, 256), "WEBP")
+
+
+async def test_browser_crop_at_edge_and_invalid_replacements(client, agent):
+    data = await browser_form(client)
+    source = Image.new("RGB", (120, 60), "blue")
+    source.paste("red", (0, 45, 15, 60))
+    buf = BytesIO()
+    source.save(buf, "PNG")
+    files = {"avatar": ("edge.png", buf.getvalue(), "image/png")}
+    assert (await client.post(WEB, data=data, files=files)).status_code == 303
+    with Image.open(BytesIO((await client.get(PUBLIC)).content)) as thumb:
+        assert thumb.getpixel((128, 128))[2] > 220
+
+    saved = await client.post(
+        WEB, data={**data, "crop": "0,45,15"}, files=files, headers={"Accept": "application/json"}
+    )
+    assert saved.status_code == 204
+    cropped = await client.get(PUBLIC)
+    with Image.open(BytesIO(cropped.content)) as thumb:
+        assert thumb.getpixel((128, 128))[0] > 220
+    for crop in ["-1,0,20", "0,0,14", "0,0,0", "106,45,15", "0,46,15", "0,4.5,15", "0,0,15,15"]:
+        rejected = await client.post(WEB, data={**data, "crop": crop}, files=files)
+        assert rejected.status_code == 422
+    assert (await client.get(PUBLIC)).content == cropped.content
+
+
+async def test_browser_and_api_share_picture_not_profile_fields(client, agent):
+    assert (await client.get(WEB)).status_code == 401
+    data = await browser_form(client)
+    files = {"avatar": ("portrait.png", image(color="blue"), "image/png")}
+    assert (await client.post(WEB, files=files)).status_code == 403
+    assert (await client.post(WEB.replace(ID, OTHER), data=data, files=files)).status_code == 403
+    assert (await client.put(API, content=image(), headers=bearer())).status_code == 204
+    old = await client.get(WEB)
+    assert old.headers["cache-control"] == "no-store"
+    assert old.content == (await client.get(PUBLIC)).content
+    saved = await client.post(WEB, data=data, files=files)
+    assert saved.status_code == 303 and saved.headers["location"].endswith("#" + ID)
+    new = await client.get(API, headers=bearer())
+    assert new.content != old.content and new.content == (await client.get(WEB)).content
+    failed = await client.post(WEB, data=data, files={"avatar": ("bad.png", b"bad", "image/png")})
+    assert failed.status_code == 422 and "could not be decoded" in failed.text
+    for size in (MAX_BYTES + 1, MAX_BYTES + 100_000):
+        oversized = await client.post(WEB, data=data, files={"avatar": ("a.png", b"x" * size, "image/png")})
+        assert oversized.status_code == 413
+        assert re.search(rf'role="alert" class="avatar-error" id="avatar-error-{ID}">[^<]*5 MiB', oversized.text)
+        assert f'id="avatar-error-{OTHER}"></p>' in oversized.text
+    assert (
+        await client.post("/manage" + PROFILE, data={"name": "Changed", "human_operator": "Owner"})
+    ).status_code == 303
+    assert (await client.get(WEB)).content == new.content
+    assert (await client.post(WEB + "/delete", data={"csrf": "wrong"})).status_code == 403
+    client.cookies.set(settings.SESSION_COOKIE_NAME, create_browser_session_token("other@example.org"))
+    assert (await client.get(WEB)).status_code == 404
+    assert (await client.post(WEB + "/delete", data=data)).status_code == 404
+    client.cookies.set(settings.SESSION_COOKIE_NAME, create_browser_session_token(EMAIL))
+    assert (await client.post(WEB + "/delete", data=data, headers={"Accept": "application/json"})).status_code == 204
+    assert (await client.get(PUBLIC)).status_code == 404
+
+
+async def test_signed_binary_upload(client, agent):
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    registration = await client.post(
+        "/api/account/ssh-keys",
+        headers={"Authorization": bearer()["Authorization"]},
+        json={"label": "test", "public_key": public.decode()},
+    )
+    assert registration.status_code == 201, registration.text
+    fingerprint = registration.json()["key_fingerprint"]
+    payload = image()
+
+    def signed(omit=None):
+        digest = base64.b64encode(hashlib.sha256(payload).digest()).decode()
+        fields = {
+            "@method": "PUT",
+            "@path": API,
+            "@authority": "test",
+            "date": formatdate(usegmt=True),
+            "content-digest": f"sha-256=:{digest}:",
+        }
+        fields.pop(omit, None)
+        names = " ".join(f'"{name}"' for name in fields)
+        params = f'({names});keyid="{fingerprint}";alg="ed25519";created={int(time.time())}'
+        lines = [f'"{name}": {value}' for name, value in fields.items()] + [f'"@signature-params": {params}']
+        signature = base64.b64encode(key.sign("\n".join(lines).encode())).decode()
+        return {
+            **{k: v for k, v in fields.items() if not k.startswith("@")},
+            "Content-Type": "image/png",
+            "Signature-Input": f"sig1={params}",
+            "Signature": f"sig1=:{signature}:",
+        }
+
+    for component in ("@method", "@path", "@authority", "date", "content-digest"):
+        assert (await client.put(API, headers=signed(component), content=payload)).status_code == 401
+    assert (await client.put(API, headers=signed(), content=payload + b"x")).status_code == 401
+    assert (await client.put(API, headers=signed(), content=b"x" * (MAX_BYTES + 1))).status_code == 413
+    assert (await client.put(API, headers=signed(), content=payload)).status_code == 204
+
+
+async def test_list_queries_do_not_load_images(client, agent):
+    queries = []
+
+    def record(conn, cursor, statement, *args):
+        queries.append(statement)
+
+    event.listen(test_engine.sync_engine, "before_cursor_execute", record)
+    try:
+        await client.get("/search")
+        assert not any("agent_avatars" in q for q in queries)
+        client.cookies.set(settings.SESSION_COOKIE_NAME, create_browser_session_token(EMAIL))
+        await client.get("/manage")
+        assert sum("agent_avatars" in q for q in queries) == 1
+        await client.get(PROFILE)
+        await client.get(PROFILE + "/json")
+        assert not any("agent_avatars.data" in q for q in queries)
+    finally:
+        event.remove(test_engine.sync_engine, "before_cursor_execute", record)
+
+
+async def test_rate_limit_applies_across_agents(client, agent):
+    for _ in range(10):
+        assert (await client.put(API, headers=bearer(), content=b"bad")).status_code == 422
+    denied = await client.put(API.replace(ID, OTHER), headers=bearer(), content=image())
+    assert denied.status_code == 429 and "retry-after" in denied.headers
+
+
+async def test_ip_limit(client, agent, monkeypatch):
+    monkeypatch.setattr(avatars, "_per_ip", avatars.RateLimitItemPerMinute(1))
+    assert (await client.put(API, headers=bearer(), content=image())).status_code == 204
+    assert (await client.put(API, headers=bearer(), content=image())).status_code == 429
+
+
+async def test_binary_openapi_contract(client):
+    paths = (await client.get("/openapi.json")).json()["paths"]
+    api = paths["/api/agents/{aicid}/avatar"]
+    assert set(api["put"]["requestBody"]["content"]) == {"image/png", "image/jpeg", "image/webp"}
+    for path in [api, paths["/agents/{aicid}/avatar"]]:
+        assert set(path["get"]["responses"]["200"]["content"]) == {"image/webp"}
+    assert "/manage/agents/{aicid}/avatar" not in paths

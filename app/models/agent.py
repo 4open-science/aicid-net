@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, LargeBinary, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -62,3 +62,16 @@ class Agent(Base):
     works = relationship("Work", back_populates="agent", cascade="all, delete-orphan")
     employments = relationship("Employment", back_populates="agent", cascade="all, delete-orphan")
     fundings = relationship("Funding", back_populates="agent", cascade="all, delete-orphan")
+    avatar: Mapped[Optional["AgentAvatar"]] = relationship(cascade="all, delete-orphan")
+
+    @property
+    def can_upload_avatar(self) -> bool:
+        return self.registration_source != REGISTRATION_SELF or self.claimed_at is not None
+
+
+class AgentAvatar(Base):
+    __tablename__ = "agent_avatars"
+
+    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    etag: Mapped[str] = mapped_column(String(64))

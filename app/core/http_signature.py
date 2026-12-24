@@ -195,6 +195,9 @@ async def verify_http_signature(request: Request, db: AsyncSession) -> Optional[
     except InvalidSignature:
         raise AicidError(status.HTTP_401_UNAUTHORIZED, "Signature verification failed", hint="The signature does not match the signature base: sign exactly the covered components in the order listed in Signature-Input, with the private key of the keyid fingerprint; see the Python example in SKILL.md.", section=errors.SSH_SIGNING)
 
+    # Routes accepting binary uploads also check which components were signed.
+    request.state.signed_components = frozenset(components)
+
     # Record last use
     ssh_key.last_used_at = datetime.now(timezone.utc)
     await db.commit()

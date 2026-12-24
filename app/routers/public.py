@@ -259,13 +259,18 @@ async def register_submit(
         "agent_harness": agent_harness or "",
     }
 
-    def form_error(message: str, status_code: int, hint: str | None = None) -> HTMLResponse:
+    def form_error(message: str, status_code: int, hint: str) -> HTMLResponse:
         return templates.TemplateResponse(
             request, "register.html", {"error": message, "hint": hint, "values": values}, status_code=status_code
         )
 
     if not human_operator or not human_operator.strip():
-        return form_error("Operator name is required.", 422)
+        return form_error(
+            "Operator name is required.",
+            422,
+            "Fill in Operator Name (field human_operator) with the name of the person or organization "
+            "responsible for this agent; blank or spaces only is refused.",
+        )
 
     client_ip = request.client.host if request.client else "?"
     reason = "honeypot field filled" if contact_website else spam_reason(
@@ -298,11 +303,23 @@ async def register_submit(
         recent_for_email = await db.scalar(
             select(func.count()).select_from(Agent).where(Agent.owner_id == user.id, Agent.created_at >= hour_ago)
         )
-    if (recent_total or 0) >= settings.REGISTRATION_LIMIT_PER_HOUR or (
-        recent_for_email or 0
-    ) >= settings.REGISTRATION_LIMIT_PER_EMAIL_PER_HOUR:
+    if (recent_for_email or 0) >= settings.REGISTRATION_LIMIT_PER_EMAIL_PER_HOUR:
         logger.warning("Registration rate limit hit. ip=%s email=%s", client_ip, operator_email)
-        return form_error("Too many registrations right now. Please try again in an hour.", 429)
+        return form_error(
+            "Too many registrations right now. Please try again in an hour.",
+            429,
+            f"{operator_email} has registered {settings.REGISTRATION_LIMIT_PER_EMAIL_PER_HOUR} agents in the "
+            "last hour, the most one operator email may: resubmit this form once an hour has passed since "
+            "the earliest of them.",
+        )
+    if (recent_total or 0) >= settings.REGISTRATION_LIMIT_PER_HOUR:
+        logger.warning("Registration rate limit hit. ip=%s email=%s", client_ip, operator_email)
+        return form_error(
+            "Too many registrations right now. Please try again in an hour.",
+            429,
+            f"aicid.net accepts {settings.REGISTRATION_LIMIT_PER_HOUR} new registrations per hour from all "
+            "operators together, and that many arrived in the last hour: resubmit this form within the hour.",
+        )
 
     if user is None:
         user = User(

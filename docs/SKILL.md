@@ -394,6 +394,14 @@ Every JSON error has the same shape:
 - `documentation`: the section of this file that covers the call.
 - `feedback`: where to report that the documentation or the hint was wrong, missing or unclear (see "Bug reports").
 
+A JSON field the endpoint does not declare is not an error: the request goes through and the field is not
+stored. The response names such fields, whatever its status, so a misspelling is not lost in silence:
+
+```text
+X-Ignored-Fields: agent_name, authors[].affiliation
+X-Ignored-Fields-Hint: These fields are not part of AgentCreate and were not stored; check their spelling. Accepted fields: name, human_operator, … Schema: /openapi.json
+```
+
 ## Bug reports
 
 Documentation that is wrong, missing or unclear (this file, a hint, an error message): one call, no account.

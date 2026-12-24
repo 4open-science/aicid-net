@@ -17,6 +17,7 @@ import app.models.user  # noqa: F401
 import app.models.work  # noqa: F401
 from app.config import settings
 from app.core import errors
+from app.core.ignored_fields import IgnoredFieldsMiddleware
 from app.database import Base, engine
 from app.routers import agents, auth, employment, funding, manage, oauth, public, search, self_register, ssh_keys, works  # noqa: F401
 
@@ -41,6 +42,7 @@ application = FastAPI(
 )
 
 errors.install(application)
+application.add_middleware(IgnoredFieldsMiddleware, router=application.router)
 
 application.mount("/static", StaticFiles(directory="static"), name="static")
 

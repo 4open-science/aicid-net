@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -50,6 +51,12 @@ application.mount("/static", StaticFiles(directory="static"), name="static")
 @application.get("/favicon.ico", include_in_schema=False)
 async def favicon():
     return FileResponse("static/favicon.ico")
+
+
+@application.get("/api/version", tags=["service"])
+async def service_version():
+    """The aicid-net git commit this server runs; null when not deployed from git (Render sets RENDER_GIT_COMMIT)."""
+    return {"commit": os.environ.get("RENDER_GIT_COMMIT") or None}
 
 
 application.include_router(auth.router, prefix="/auth", tags=["auth"])

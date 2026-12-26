@@ -5,6 +5,7 @@ import time
 from datetime import UTC, datetime
 from email.utils import formatdate
 from io import BytesIO
+from random import Random
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -82,6 +83,58 @@ def test_alpha_preserved_and_animations_rejected(fmt):
     with pytest.raises(AicidError) as err:
         normalize_avatar(animation, Image.MIME[fmt])
     assert err.value.status_code == 415
+    assert "single frame" in err.value.hint
+
+
+@pytest.mark.parametrize(
+    "fmt,declared,correct",
+    [("PNG", "image/jpeg", "image/png"), ("JPEG", "image/webp", "image/jpeg"), ("WEBP", "image/png", "image/webp")],
+)
+async def test_mismatch_hint_corrects_the_header_not_the_file(client, agent, fmt, declared, correct):
+    payload = image(fmt)
+    refused = await client.put(API, headers={**bearer(), "Content-Type": declared}, content=payload)
+    assert refused.status_code == 415
+    hint = refused.json()["hint"]
+    assert fmt in hint and f"Content-Type: {correct}" in hint
+    retry = await client.put(API, headers={**bearer(), "Content-Type": correct}, content=payload)
+    assert retry.status_code == 204
+
+
+async def test_octet_stream_hint_lists_accepted_content_types(client, agent):
+    payload = image()
+    headers = {**bearer(), "Content-Type": "application/octet-stream"}
+    refused = await client.put(API, headers=headers, content=payload)
+    assert refused.status_code == 415
+    hint = refused.json()["hint"]
+    assert all(term in hint for term in ("Content-Type", "image/jpeg", "image/png", "image/webp"))
+    assert (await client.put(API, headers=bearer(), content=payload)).status_code == 204
+
+
+async def test_thumbnail_limit_hint_distinguishes_output_from_input(client, agent):
+    # Noise in both color and alpha exceeds the WebP budget even at 256px.
+    noisy = Image.frombytes("RGBA", (256, 256), Random(53).randbytes(256 * 256 * 4))
+    buf = BytesIO()
+    noisy.save(buf, "PNG")
+    assert buf.tell() < MAX_BYTES
+    refused = await client.put(API, headers=bearer(), content=buf.getvalue())
+    assert refused.status_code == 422
+    hint = refused.json()["hint"]
+    assert "source fits" in hint and "thumbnail" in hint and "96 KiB" in hint
+    assert "smoother" in hint and "tighter crop" in hint
+    assert (await client.put(API, headers=bearer(), content=image(size=(256, 256)))).status_code == 204
+
+
+async def test_missing_avatar_hint_depends_on_who_can_add_it(client, agent):
+    public = await client.get(PUBLIC)
+    owner = await client.get(API, headers=bearer())
+    await browser_form(client)
+    preview = await client.get(WEB)
+    assert public.status_code == owner.status_code == preview.status_code == 404
+    assert "default robot" in public.json()["hint"] and "PUT" not in public.json()["hint"]
+    assert "/manage" in preview.json()["hint"] and "PUT" not in preview.json()["hint"]
+    assert "PUT an image to this URL" in owner.json()["hint"]
+    assert (await client.put(API, headers=bearer(), content=image())).status_code == 204
+    assert (await client.get(API, headers=bearer())).status_code == 200
 
 
 async def test_lifecycle_and_visibility(client, agent, db_session):
@@ -123,21 +176,22 @@ async def test_lifecycle_and_visibility(client, agent, db_session):
 async def test_rejected_replacement_keeps_original(client, agent):
     assert (await client.put(API, headers=bearer(), content=image())).status_code == 204
     before = await client.get(PUBLIC)
-    for content, mime, status in [
-        (b"<svg/>", "image/svg+xml", 415),
-        (image(), "image/jpeg", 415),
-        (b"not an image", "image/png", 422),
-        (image(size=(4097, 1)), "image/png", 422),
-        (image(size=(3000, 3000)), "image/png", 422),
+    for content, mime, status, advice in [
+        (b"<svg/>", "image/svg+xml", 415, "Content-Type"),
+        (image(), "image/jpeg", 415, "Content-Type: image/png"),
+        (b"not an image", "image/png", 422, "re-export"),
+        (image(size=(4097, 1)), "image/png", 422, "4096"),
+        (image(size=(3000, 3000)), "image/png", 422, "8 megapixels"),
     ]:
         result = await client.put(API, headers={**bearer(), "Content-Type": mime}, content=content)
-        assert result.status_code == status and result.json()["hint"]
+        assert result.status_code == status and advice.lower() in result.json()["hint"].lower()
 
     async def chunks():
         yield b"x" * MAX_BYTES
         yield b"y"
 
-    assert (await client.put(API, headers=bearer(), content=chunks())).status_code == 413
+    oversized = await client.put(API, headers=bearer(), content=chunks())
+    assert oversized.status_code == 413 and "5 MiB" in oversized.json()["hint"]
     assert (await client.get(PUBLIC)).headers["etag"] == before.headers["etag"]
 
 
@@ -146,8 +200,15 @@ async def test_operator_and_agent_access(client, agent, db_session):
     agent.agent_secret_hash = hash_opaque_token("agent-test")
     await db_session.commit()
     secret = {**bearer(), "Authorization": "Bearer agent-test"}
+    client.cookies.set(settings.SESSION_COOKIE_NAME, create_browser_session_token(EMAIL))
+    preview = await client.get(WEB)
+    assert preview.status_code == 404 and "claim" in preview.json()["hint"]
+    client.cookies.clear()
     for headers in [secret, bearer()]:
-        assert (await client.put(API, headers=headers, content=image())).status_code == 403
+        missing = await client.get(API, headers=headers)
+        assert missing.status_code == 404 and "claim" in missing.json()["hint"]
+        refused = await client.put(API, headers=headers, content=image())
+        assert refused.status_code == 403 and "claim" in refused.json()["hint"]
     agent.claimed_at = datetime.now(UTC)
     await db_session.commit()
     assert (await client.put(API, headers=secret, content=image())).status_code == 204
@@ -169,6 +230,35 @@ async def browser_form(client):
     assert 'data-max-mib="5"' in html
     csrf = re.search(rf'action="{WEB}"[^>]*>\s*<input type="hidden" name="csrf" value="([^"]+)"', html)[1]
     return {"csrf": csrf}
+
+
+async def test_malformed_crop_hint_explains_coordinates(client, agent):
+    data = await browser_form(client)
+    files = {"avatar": ("photo.png", image(), "image/png")}
+    refused = await client.post(WEB, data={**data, "crop": "a,b"}, files=files, headers={"Accept": "application/json"})
+    assert refused.status_code == 422
+    hint = refused.json()["hint"]
+    assert "left,top,side" in hint and "whole pixels" in hint and "EXIF" in hint
+    assert (await client.post(WEB, data={**data, "crop": "10,0,20"}, files=files)).status_code == 303
+
+
+@pytest.mark.parametrize(
+    "width,height,crop,minimum",
+    [(300, 300, "200,200,200", 75), (301, 450, "0,0,75", 76)],
+)
+async def test_crop_hint_uses_displayed_bounds_and_rounds_up(client, agent, width, height, crop, minimum):
+    exif = Image.Exif()
+    exif[274] = 6
+    files = {"avatar": ("photo.jpg", image("JPEG", (height, width), exif=exif), "image/jpeg")}
+    data = await browser_form(client)
+    headers = {"Accept": "application/json"}
+    refused = await client.post(WEB, data={**data, "crop": crop}, files=files, headers=headers)
+    assert refused.status_code == 422
+    hint = refused.json()["hint"]
+    assert f"{width}x{height}" in hint
+    assert f"left+side <= {width}" in hint and f"top+side <= {height}" in hint and f"side >= {minimum}" in hint
+    data["crop"] = f"{width - minimum},{height - minimum},{minimum}"
+    assert (await client.post(WEB, data=data, files=files, headers=headers)).status_code == 204
 
 
 async def test_oriented_webp_cannot_save_a_different_crop(client, agent):
@@ -194,6 +284,7 @@ async def test_oriented_webp_cannot_save_a_different_crop(client, agent):
         response = await client.post(WEB, data=data, files=webp(orientation), headers={"Accept": "application/json"})
         assert response.status_code == 415
         assert "orientation" in response.json()["detail"]
+        assert "Export it as PNG" in response.json()["hint"]
     assert (await client.get(PUBLIC)).content == before.content
     # No browser coordinates to reconcile when the API requests a center crop.
     headers = {**bearer(), "Content-Type": "image/webp"}
@@ -268,8 +359,12 @@ async def test_browser_crop_at_edge_and_invalid_replacements(client, agent):
 
 
 async def test_browser_and_api_share_picture_not_profile_fields(client, agent):
-    assert (await client.get(WEB)).status_code == 401
+    expired = await client.get(WEB)
+    assert expired.status_code == 401 and "/manage" in expired.json()["hint"]
+    assert expired.headers["cache-control"] == "no-store"
     data = await browser_form(client)
+    missing = await client.post(WEB, data=data, headers={"Accept": "application/json"})
+    assert missing.status_code == 422 and "avatar field" in missing.json()["hint"]
     files = {"avatar": ("portrait.png", image(color="blue"), "image/png")}
     assert (await client.post(WEB, files=files)).status_code == 403
     assert (await client.post(WEB.replace(ID, OTHER), data=data, files=files)).status_code == 403

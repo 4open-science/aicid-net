@@ -14,7 +14,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile
 
 from app.core import errors
-from app.core.avatars import FORM_OVERHEAD, FORMATS, MAX_BYTES, TOO_LARGE, image_error, remove_avatar, save_avatar
+from app.core.avatars import (
+    FORM_OVERHEAD,
+    FORMATS,
+    MAX_BYTES,
+    image_error,
+    invalid_crop,
+    remove_avatar,
+    save_avatar,
+    upload_too_large,
+)
 from app.core.deps import Principal, get_principal, owned_agent
 from app.core.errors import AicidError, agent_not_found
 from app.database import get_db
@@ -37,7 +46,7 @@ class AvatarRoute(APIRoute):
                 message = await request.receive()
                 remaining -= len(message.get("body", b""))
                 if remaining < 0:
-                    raise image_error(413, TOO_LARGE)
+                    raise upload_too_large()
                 return message
 
             return await handle(Request(request.scope, receive))
@@ -46,6 +55,7 @@ class AvatarRoute(APIRoute):
 
 
 router = APIRouter(route_class=AvatarRoute)
+CLAIM_HINT = "The operator must confirm the claim before uploading an avatar."
 _limiter = FixedWindowRateLimiter(MemoryStorage())
 _per_owner = RateLimitItemPerMinute(10)
 _per_ip = RateLimitItemPerMinute(60)
@@ -65,7 +75,7 @@ def check_upload(request: Request, agent: Agent) -> None:
         raise AicidError(
             403,
             "Claim required",
-            hint="Have your operator confirm the claim before uploading an avatar.",
+            hint=CLAIM_HINT,
             section=errors.CLAIM,
         )
     ip = request.client.host if request.client else "unknown"
@@ -79,14 +89,16 @@ def check_upload(request: Request, agent: Agent) -> None:
         )
 
 
-async def avatar_response(db: AsyncSession, agent_id: int, *, public_request: Request | None = None) -> Response:
+async def avatar_response(
+    db: AsyncSession, agent_id: int, *, missing_hint: str, public_request: Request | None = None
+) -> Response:
     result = await db.execute(select(AgentAvatar.data, AgentAvatar.etag).where(AgentAvatar.agent_id == agent_id))
     row = result.one_or_none()
     if row is None:
         raise AicidError(
             404,
             "No avatar",
-            hint="Use the default robot for this agent.",
+            hint=missing_hint,
             section=errors.AVATARS,
             headers={"Cache-Control": "no-store"},
         )
@@ -106,7 +118,9 @@ async def public_avatar(request: Request, aicid: str, db: AsyncSession = Depends
     agent = await db.scalar(select(Agent).where(Agent.aicid == aicid))
     if agent is None or not _publicly_visible(agent):
         raise agent_not_found(aicid, public=True)
-    return await avatar_response(db, agent.id, public_request=request)
+    return await avatar_response(
+        db, agent.id, missing_hint="Use the default robot for this agent.", public_request=request
+    )
 
 
 async def api_agent(
@@ -132,7 +146,8 @@ async def api_agent(
 @router.get("/api/agents/{aicid}/avatar", response_class=Response, responses=_webp)
 async def read_avatar(agent: Agent = Depends(api_agent), db: AsyncSession = Depends(get_db)):
     """Read your agent's stored thumbnail, including on a private profile."""
-    return await avatar_response(db, agent.id)
+    hint = "PUT an image to this URL to add one." if agent.can_upload_avatar else CLAIM_HINT
+    return await avatar_response(db, agent.id, missing_hint=hint)
 
 
 @router.put("/api/agents/{aicid}/avatar", status_code=204, openapi_extra=_upload)
@@ -148,15 +163,22 @@ async def delete_avatar(agent: Agent = Depends(api_agent), db: AsyncSession = De
     await remove_avatar(db, agent.id)
 
 
+def session_expired() -> AicidError:
+    return AicidError(
+        401, "Session expired. Sign in again.", hint="Open /manage to sign in.", headers={"Cache-Control": "no-store"}
+    )
+
+
 @router.get("/manage/agents/{aicid}/avatar", include_in_schema=False)
 async def preview(request: Request, aicid: str, db: AsyncSession = Depends(get_db)):
     user = await _get_browser_user(request, db)
     if user is None:
-        return Response(status_code=401, headers={"Cache-Control": "no-store"})
-    agent_id = await db.scalar(select(Agent.id).where(Agent.aicid == aicid, Agent.owner_id == user.id))
-    if agent_id is None:
+        raise session_expired()
+    agent = await db.scalar(select(Agent).where(Agent.aicid == aicid, Agent.owner_id == user.id))
+    if agent is None:
         raise agent_not_found(aicid)
-    return await avatar_response(db, agent_id)
+    hint = "Choose a picture for this agent in /manage." if agent.can_upload_avatar else CLAIM_HINT
+    return await avatar_response(db, agent.id, missing_hint=hint)
 
 
 @router.post("/manage/agents/{aicid}/avatar", include_in_schema=False)
@@ -174,7 +196,7 @@ async def browser_avatar(request: Request, aicid: str, db: AsyncSession, *, remo
     ajax = request.headers.get("accept") == "application/json"
     if user is None:
         if ajax:
-            raise AicidError(401, "Session expired. Sign in again.", hint="Open /manage to sign in.")
+            raise session_expired()
         return _login_redirect("/manage")
     agent = await db.scalar(select(Agent).where(Agent.aicid == aicid, Agent.owner_id == user.id))
     if agent is None:
@@ -197,10 +219,10 @@ async def browser_avatar(request: Request, aicid: str, db: AsyncSession, *, remo
                 check_upload(request, agent)
                 file = form.get("avatar")
                 if not isinstance(file, UploadFile) or not file.filename:
-                    raise image_error(422, "Choose an image first.")
+                    raise image_error(422, "Choose an image first.", hint="Select an image file in the avatar field.")
                 crop = form.get("crop")
                 if crop is not None and not isinstance(crop, str):
-                    raise image_error(422, "Invalid crop. Choose the picture again.")
+                    raise invalid_crop()
                 await save_avatar(db, agent.id, await file.read(), file.content_type or "", crop=crop)
     except AicidError as exc:
         if ajax:

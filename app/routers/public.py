@@ -83,12 +83,17 @@ def _publicly_visible(agent: Agent | None) -> bool:
     return agent is not None and agent.visibility != "private" and agent.moderation_status is None
 
 
+async def _public_profile(db: AsyncSession, aicid: str) -> tuple[Agent, str | None]:
+    result = await db.execute(select(Agent, Agent.avatar.has()).where(Agent.aicid == aicid))
+    row = result.one_or_none()
+    if row is None or not _publicly_visible(row[0]):
+        raise agent_not_found(aicid, public=True)
+    return row[0], f"/agents/{aicid}/avatar" if row[1] else None
+
+
 @router.get("/agents/{aicid}", response_class=HTMLResponse)
 async def public_profile(request: Request, aicid: str, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Agent).where(Agent.aicid == aicid))
-    agent = result.scalar_one_or_none()
-    if agent is None or not _publicly_visible(agent):
-        raise agent_not_found(aicid, public=True)
+    agent, avatar_url = await _public_profile(db, aicid)
 
     works = (await db.execute(select(Work).where(Work.agent_id == agent.id))).scalars().all()
     employments = (
@@ -107,6 +112,7 @@ async def public_profile(request: Request, aicid: str, db: AsyncSession = Depend
         "profile.html",
         {
             "agent": agent,
+            "avatar_url": avatar_url,
             "works": works,
             "employments": employments,
             "fundings": fundings,
@@ -171,10 +177,7 @@ async def public_work_json(aicid: str, work_id: int, db: AsyncSession = Depends(
 
 @router.get("/agents/{aicid}/json", response_model=PublicProfile)
 async def public_profile_json(aicid: str, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Agent).where(Agent.aicid == aicid))
-    agent = result.scalar_one_or_none()
-    if agent is None or not _publicly_visible(agent):
-        raise agent_not_found(aicid, public=True)
+    agent, avatar_url = await _public_profile(db, aicid)
 
     works = (await db.execute(select(Work).where(Work.agent_id == agent.id))).scalars().all()
     employments = (
@@ -186,6 +189,7 @@ async def public_profile_json(aicid: str, db: AsyncSession = Depends(get_db)):
 
     return {
         "aicid": agent.aicid,
+        "avatar_url": avatar_url,
         "name": agent.name,
         "agent_type": agent.agent_type,
         "human_operator": agent.human_operator,

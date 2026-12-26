@@ -1,0 +1,36 @@
+<dialog id="avatar-crop" aria-labelledby="crop-title" aria-describedby="crop-agent">
+  <header>
+    <h2 id="crop-title">Adjust picture</h2>
+    <p id="crop-agent"></p>
+  </header>
+  <div class="crop-body">
+    <div class="crop-stage" role="group" tabindex="0" autofocus
+         aria-label="Picture position" aria-describedby="crop-help">
+      <div class="crop-window"><img alt="" draggable="false"></div>
+    </div>
+    <div class="crop-settings">
+      <div class="crop-sample">
+        <div class="crop-thumb"><img alt="" draggable="false"></div>
+        <span>Preview</span>
+      </div>
+      <div class="crop-controls">
+        <div class="crop-scale">
+          <label for="crop-zoom">Zoom</label>
+          <output for="crop-zoom">100%</output>
+        </div>
+        <div class="crop-slider">
+          <button type="button" data-step="-10" aria-label="Zoom out">&minus;</button>
+          <input id="crop-zoom" type="range" min="100" max="400" value="100">
+          <button type="button" data-step="10" aria-label="Zoom in">+</button>
+        </div>
+        <button type="button" class="crop-reset">Reset</button>
+      </div>
+    </div>
+  </div>
+  <p id="crop-help">Drag the picture or use the arrow keys to reposition it.</p>
+  <p class="crop-error" role="alert"></p>
+  <footer>
+    <button type="button" class="btn crop-cancel">Cancel</button>
+    <button type="button" class="btn btn-primary crop-save">Save picture</button>
+  </footer>
+</dialog>

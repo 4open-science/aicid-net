@@ -5,7 +5,7 @@
 <div class="container profile-layout">
 
   <aside class="profile-sidebar">
-    <div class="agent-avatar">🤖</div>
+    {% include "_avatar.html" %}
     <div class="aicid-badge-large">
       <span class="aicid-code">{{ agent.aicid }}</span>
       <button class="btn-copy-aicid" type="button" data-copy="{{ agent.aicid }}" title="Copy AICID" aria-label="Copy AICID to clipboard">
@@ -155,4 +155,5 @@
 </div>
 
 <script src="/static/js/copy-aicid.js?v={{ cache_bust }}" defer></script>
+{% if avatar_url %}<script src="/static/js/avatar.js?v={{ cache_bust }}" defer></script>{% endif %}
 {% endblock %}

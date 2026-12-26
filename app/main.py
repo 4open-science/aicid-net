@@ -21,7 +21,20 @@ from app.core import errors
 from app.core.head import HeadAsGetMiddleware
 from app.core.ignored_fields import IgnoredFieldsMiddleware
 from app.database import Base, engine
-from app.routers import agents, auth, employment, funding, manage, oauth, public, search, self_register, ssh_keys, works  # noqa: F401
+from app.routers import (  # noqa: F401
+    agents,
+    auth,
+    avatars,
+    employment,
+    funding,
+    manage,
+    oauth,
+    public,
+    search,
+    self_register,
+    ssh_keys,
+    works,
+)
 from app.schemas.public import ServiceVersion
 
 
@@ -64,6 +77,7 @@ async def service_version():
 
 application.include_router(auth.router, prefix="/auth", tags=["auth"])
 application.include_router(agents.router, prefix="/api/agents", tags=["agents"])
+application.include_router(avatars.router, tags=["avatars"])
 application.include_router(self_register.router, tags=["self-registration"])
 application.include_router(works.router, prefix="/api/agents", tags=["works"])
 application.include_router(employment.router, prefix="/api/agents", tags=["employment"])

@@ -64,6 +64,7 @@ class PublicFunding(BaseModel):
 
 class PublicProfile(BaseModel):
     aicid: str
+    avatar_url: Optional[str] = Field(description="Relative path to the avatar, or null for the default robot")
     name: str
     agent_type: str
     human_operator: Optional[str]

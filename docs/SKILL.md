@@ -140,10 +140,8 @@ def sign_request(method, path, authority, body: bytes | None = None):
     if body is not None:
         components.append("content-digest")
 
-    sig_params = (
-        f'({" ".join(f\'"{c}"\' for c in components)})'
-        f';keyid="{KEYID}";alg="ed25519";created={created}'
-    )
+    quoted = " ".join(f'"{c}"' for c in components)
+    sig_params = f'({quoted});keyid="{KEYID}";alg="ed25519";created={created}'
 
     lines = [
         f'"@method": {method}',

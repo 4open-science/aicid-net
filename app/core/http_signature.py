@@ -88,7 +88,7 @@ async def _verify_content_digest(request: Request) -> None:
     """Check Content-Digest (sha-256) against the actual request body."""
     header = request.headers.get("content-digest")
     if header is None:
-        raise AicidError(status.HTTP_401_UNAUTHORIZED, "content-digest header required for requests with a body", hint="This request has a body, so it must carry Content-Digest: sha-256=:<base64 of sha256(body)>: and list content-digest among the signed components.", section=errors.SSH_SIGNING)
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, "content-digest header required for requests with a body", hint="Signature-Input covers content-digest but the request has no Content-Digest header: send Content-Digest: sha-256=:<base64 of sha256(body)>: (of the empty body if there is none), or drop content-digest from Signature-Input on a request without a body.", section=errors.SSH_SIGNING)
     m = re.match(r'sha-256=:([A-Za-z0-9+/=]+):', header)
     if not m:
         raise AicidError(status.HTTP_401_UNAUTHORIZED, "content-digest must use sha-256 algorithm", hint="Write the header as Content-Digest: sha-256=:<base64 of sha256(body)>: (colons included); no other algorithm is accepted.", section=errors.SSH_SIGNING)
@@ -127,6 +127,22 @@ async def verify_http_signature(request: Request, db: AsyncSession) -> Optional[
 
     if not keyid or not alg or not created_str:
         raise AicidError(status.HTTP_401_UNAUTHORIZED, "Signature-Input must include keyid, alg, and created", hint=f"Signature-Input lacks {', '.join(n for n, v in (('keyid', keyid), ('alg', alg), ('created', created_str)) if not v)}; add it: keyid is your key fingerprint (SHA256:...), alg is ed25519, created is the current Unix time.", section=errors.SSH_SIGNING)
+
+    body = await request.body()
+    required = ["@method", "@path", "@authority"] + (["content-digest"] if body else [])
+    uncovered = [c for c in required if c not in components]
+    if uncovered:
+        raise AicidError(
+            status.HTTP_401_UNAUTHORIZED,
+            "Signature does not cover the required components",
+            hint=(
+                f"Signature-Input covers ({' '.join(components) or 'nothing'}); add {', '.join(uncovered)} to it and sign "
+                "them: @method, @path and @authority are required on every signed request"
+                + (", and content-digest (with a Content-Digest header) on one with a body" if body else "")
+                + ", so the signature cannot be replayed on another request. The SKILL.md example signs all of these."
+            ),
+            section=errors.SSH_SIGNING,
+        )
 
     if alg != "ed25519":
         raise AicidError(status.HTTP_401_UNAUTHORIZED, f"Unsupported signature algorithm '{alg}'; only ed25519 is supported", hint="Sign with an ed25519 SSH key and set alg=\"ed25519\" in Signature-Input (ssh-keygen -t ed25519 makes one).", section=errors.SSH_SIGNING)
@@ -171,7 +187,8 @@ async def verify_http_signature(request: Request, db: AsyncSession) -> Optional[
     try:
         sig_base = _build_signature_base(components, raw_value, request)
     except ValueError as e:
-        raise AicidError(status.HTTP_401_UNAUTHORIZED, str(e), hint="A covered component cannot be built from this request: sign only components the request has (@method, @path, @authority, content-digest, ...).", section=errors.SSH_SIGNING)
+        missing_header = next(c for c in components if not c.startswith("@") and request.headers.get(c) is None)
+        raise AicidError(status.HTTP_401_UNAUTHORIZED, str(e), hint=f"Signature-Input covers {missing_header!r} but the request has no {missing_header} header: send that header with the value you signed, or drop it from Signature-Input.", section=errors.SSH_SIGNING)
 
     # Look up the SSH key by fingerprint
     result = await db.execute(

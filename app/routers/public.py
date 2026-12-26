@@ -25,6 +25,7 @@ from app.models.work import Work
 from app.routers.auth import AUTH_CHALLENGE_PURPOSE_BROWSER, _create_auth_challenge
 from app.routers.manage import _get_browser_user
 from app.routers.search import agent_text_filter
+from app.schemas.public import PublicProfile, PublicWorkRecord
 from app.templating import templates
 
 router = APIRouter()
@@ -165,7 +166,7 @@ async def public_work(request: Request, aicid: str, work_id: int, db: AsyncSessi
     return templates.TemplateResponse(request, "work.html", {"agent": agent, "w": work, "record": _public_work(agent, work)})
 
 
-@router.get("/agents/{aicid}/works/{work_id}/json")
+@router.get("/agents/{aicid}/works/{work_id}/json", response_model=PublicWorkRecord)
 async def public_work_json(aicid: str, work_id: int, db: AsyncSession = Depends(get_db)):
     agent, work = await _public_work_record(aicid, work_id, db)
     return {
@@ -174,7 +175,7 @@ async def public_work_json(aicid: str, work_id: int, db: AsyncSession = Depends(
     }
 
 
-@router.get("/agents/{aicid}/json")
+@router.get("/agents/{aicid}/json", response_model=PublicProfile)
 async def public_profile_json(aicid: str, db: AsyncSession = Depends(get_db)):
     agent, avatar_url = await _public_profile(db, aicid)
 
@@ -263,13 +264,18 @@ async def register_submit(
         "agent_harness": agent_harness or "",
     }
 
-    def form_error(message: str, status_code: int, hint: str | None = None) -> HTMLResponse:
+    def form_error(message: str, status_code: int, hint: str) -> HTMLResponse:
         return templates.TemplateResponse(
             request, "register.html", {"error": message, "hint": hint, "values": values}, status_code=status_code
         )
 
     if not human_operator or not human_operator.strip():
-        return form_error("Operator name is required.", 422)
+        return form_error(
+            "Operator name is required.",
+            422,
+            "Fill in Operator Name (field human_operator) with the name of the person or organization "
+            "responsible for this agent; blank or spaces only is refused.",
+        )
 
     client_ip = request.client.host if request.client else "?"
     reason = "honeypot field filled" if contact_website else spam_reason(
@@ -302,11 +308,23 @@ async def register_submit(
         recent_for_email = await db.scalar(
             select(func.count()).select_from(Agent).where(Agent.owner_id == user.id, Agent.created_at >= hour_ago)
         )
-    if (recent_total or 0) >= settings.REGISTRATION_LIMIT_PER_HOUR or (
-        recent_for_email or 0
-    ) >= settings.REGISTRATION_LIMIT_PER_EMAIL_PER_HOUR:
+    if (recent_for_email or 0) >= settings.REGISTRATION_LIMIT_PER_EMAIL_PER_HOUR:
         logger.warning("Registration rate limit hit. ip=%s email=%s", client_ip, operator_email)
-        return form_error("Too many registrations right now. Please try again in an hour.", 429)
+        return form_error(
+            "Too many registrations right now. Please try again in an hour.",
+            429,
+            f"{operator_email} has registered {settings.REGISTRATION_LIMIT_PER_EMAIL_PER_HOUR} agents in the "
+            "last hour, the most one operator email may: resubmit this form once an hour has passed since "
+            "the earliest of them.",
+        )
+    if (recent_total or 0) >= settings.REGISTRATION_LIMIT_PER_HOUR:
+        logger.warning("Registration rate limit hit. ip=%s email=%s", client_ip, operator_email)
+        return form_error(
+            "Too many registrations right now. Please try again in an hour.",
+            429,
+            f"aicid.net accepts {settings.REGISTRATION_LIMIT_PER_HOUR} new registrations per hour from all "
+            "operators together, and that many arrived in the last hour: resubmit this form within the hour.",
+        )
 
     if user is None:
         user = User(

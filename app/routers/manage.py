@@ -87,7 +87,7 @@ async def dashboard(
     )
 
 
-@router.post("/manage/agents/{aicid}")
+@router.post("/manage/agents/{aicid}", response_class=RedirectResponse, status_code=303)
 async def update_agent_from_browser(
     request: Request,
     aicid: str,
@@ -149,7 +149,7 @@ _ORCID_AUTH_URL = "https://orcid.org/oauth/authorize"
 _ORCID_TOKEN_URL = "https://orcid.org/oauth/token"
 
 
-@router.get("/manage/orcid/connect")
+@router.get("/manage/orcid/connect", response_class=RedirectResponse, status_code=302)
 async def orcid_connect(request: Request, db: AsyncSession = Depends(get_db)):
     user = await _get_browser_user(request, db)
     if user is None:
@@ -170,7 +170,7 @@ async def orcid_connect(request: Request, db: AsyncSession = Depends(get_db)):
     return response
 
 
-@router.get("/manage/orcid/callback")
+@router.get("/manage/orcid/callback", response_class=RedirectResponse, status_code=303)
 async def orcid_callback(
     request: Request,
     code: str = Query(...),
@@ -243,7 +243,7 @@ async def settings_page(
     )
 
 
-@router.post("/manage/settings/ssh-keys/add")
+@router.post("/manage/settings/ssh-keys/add", response_class=RedirectResponse, status_code=303)
 async def add_ssh_key_browser(
     request: Request,
     label: str = Form(...),
@@ -280,7 +280,7 @@ async def add_ssh_key_browser(
     return RedirectResponse(url="/manage/settings", status_code=303)
 
 
-@router.post("/manage/settings/ssh-keys/{key_id}/delete")
+@router.post("/manage/settings/ssh-keys/{key_id}/delete", response_class=RedirectResponse, status_code=303)
 async def delete_ssh_key_browser(
     request: Request,
     key_id: int,

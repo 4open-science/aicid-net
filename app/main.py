@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -17,6 +18,7 @@ import app.models.user  # noqa: F401
 import app.models.work  # noqa: F401
 from app.config import settings
 from app.core import errors
+from app.core.head import HeadAsGetMiddleware
 from app.core.ignored_fields import IgnoredFieldsMiddleware
 from app.database import Base, engine
 from app.routers import (  # noqa: F401
@@ -33,6 +35,7 @@ from app.routers import (  # noqa: F401
     ssh_keys,
     works,
 )
+from app.schemas.public import ServiceVersion
 
 
 @asynccontextmanager
@@ -56,6 +59,7 @@ application = FastAPI(
 
 errors.install(application)
 application.add_middleware(IgnoredFieldsMiddleware, router=application.router)
+application.add_middleware(HeadAsGetMiddleware)  # outermost: every layer below sees GET
 
 application.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -63,6 +67,12 @@ application.mount("/static", StaticFiles(directory="static"), name="static")
 @application.get("/favicon.ico", include_in_schema=False)
 async def favicon():
     return FileResponse("static/favicon.ico")
+
+
+@application.get("/api/version", tags=["service"], response_model=ServiceVersion)
+async def service_version():
+    """The aicid-net git commit this server runs; null when not deployed from git (Render sets RENDER_GIT_COMMIT)."""
+    return {"commit": os.environ.get("RENDER_GIT_COMMIT") or None}
 
 
 application.include_router(auth.router, prefix="/auth", tags=["auth"])

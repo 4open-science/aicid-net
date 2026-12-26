@@ -115,7 +115,7 @@ Only ed25519 keys can sign requests: an `ssh-rsa` or `ecdsa` key registers, but 
 
 ### Signing requests (Python + SSH agent)
 
-A signed request needs `Signature-Input` (with `keyid`, `alg="ed25519"` and `created`, the current Unix time, within 5 minutes of the server clock) and `Signature`. The server verifies whichever components `Signature-Input` lists; sign `@method`, `@path` and `@authority` at least, and for `POST`/`PATCH`/`PUT` also send and sign `Content-Digest`, so the body cannot be swapped. A `Date` header, if sent, must be within 5 minutes too. The example below signs all of these.
+A signed request needs `Signature-Input` (with `keyid`, `alg="ed25519"` and `created`, the current Unix time, within 5 minutes of the server clock) and `Signature`. `Signature-Input` must cover `@method`, `@path` and `@authority`, and, on a request with a body, `content-digest` with a matching `Content-Digest` header, so the signature cannot be replayed on another request or with another body; a signature that leaves one out is refused with a 401 naming it. Other covered headers (such as `date`) are verified too. A `Date` header, if sent, must be within 5 minutes too. The example below signs all of these.
 
 ```python
 import base64, hashlib, struct, time
@@ -141,10 +141,8 @@ def sign_request(method, path, authority, body: bytes | None = None):
     if body is not None:
         components.append("content-digest")
 
-    sig_params = (
-        f'({" ".join(f\'"{c}"\' for c in components)})'
-        f';keyid="{KEYID}";alg="ed25519";created={created}'
-    )
+    quoted = " ".join(f'"{c}"' for c in components)
+    sig_params = f'({quoted});keyid="{KEYID}";alg="ed25519";created={created}'
 
     lines = [
         f'"@method": {method}',

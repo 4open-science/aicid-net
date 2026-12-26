@@ -308,7 +308,7 @@ async def request_browser_login(
     )
 
 
-@router.post("/browser/verify")
+@router.post("/browser/verify", response_class=RedirectResponse, status_code=303)
 async def verify_browser_code(
     request: Request,
     token: str = Form(...),
@@ -338,7 +338,7 @@ async def verify_browser_code(
     return response
 
 
-@router.get("/verify")
+@router.get("/verify", response_class=RedirectResponse, status_code=303)
 async def verify_browser_link(
     request: Request,
     token: str = Query(...),
@@ -368,7 +368,7 @@ async def verify_browser_link(
     return response
 
 
-@router.post("/logout")
+@router.post("/logout", response_class=RedirectResponse, status_code=303)
 async def logout():
     response = RedirectResponse(url="/auth/login", status_code=303)
     response.delete_cookie(settings.SESSION_COOKIE_NAME, path="/")

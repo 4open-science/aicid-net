@@ -232,3 +232,30 @@ async def test_form_refusal_says_which_field_to_fix(client: AsyncClient):
 async def test_honeypot_refusal_has_a_hint(client: AsyncClient):
     resp = await client.post("/register", data=_form(contact_website="http://spam.example"))
     assert b"contact_website" in resp.content.split(b'form-refusal-hint', 1)[1]
+
+
+def _refusal_hint(resp) -> bytes:
+    assert b"form-refusal-hint" in resp.content, "refusal shown without a hint"
+    return resp.content.split(b"form-refusal-hint", 1)[1].split(b"</div>", 1)[0]
+
+
+@pytest.mark.asyncio
+async def test_blank_operator_refusal_has_a_hint(client: AsyncClient):
+    resp = await client.post("/register", data=_form(operator="   "))
+    assert resp.status_code == 422
+    assert b"Operator Name" in _refusal_hint(resp)
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_hint_names_the_limit_hit(client: AsyncClient, monkeypatch):
+    monkeypatch.setattr(settings, "REGISTRATION_LIMIT_PER_EMAIL_PER_HOUR", 1)
+    assert (await client.post("/register", data=_form(name="Bot1"))).status_code == 202
+    per_email = await client.post("/register", data=_form(name="Bot2"))
+    assert per_email.status_code == 429
+    assert b"alice@example.com" in _refusal_hint(per_email)
+
+    monkeypatch.setattr(settings, "REGISTRATION_LIMIT_PER_HOUR", 1)
+    everyone = await client.post("/register", data=_form(email="dave@example.com"))
+    assert everyone.status_code == 429
+    hint = _refusal_hint(everyone)
+    assert b"dave@example.com" not in hint and b"all operators" in hint

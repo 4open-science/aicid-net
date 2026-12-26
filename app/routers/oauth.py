@@ -133,7 +133,7 @@ async def authorize_page(
     )
 
 
-@router.post("/authorize")
+@router.post("/authorize", response_class=RedirectResponse, status_code=302)
 async def authorize_submit(
     response_type: str = Form(...),
     client_id: str = Form(...),
@@ -157,8 +157,17 @@ async def authorize_submit(
 
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
-    from app.core.security import verify_password as vp
-    if not user or not vp(password, user.hashed_password):
+    if user is not None and not user.hashed_password:
+        raise AicidError(
+            401,
+            "Invalid credentials",
+            hint=(
+                "This account has no password (it was made by e-mail code), so this form cannot approve with it; "
+                "sign in by e-mail code with POST /auth/email/request, or approve with an account that has a password."
+            ),
+            section=errors.EMAIL_AUTH,
+        )
+    if not user or not user.hashed_password or not verify_password(password, user.hashed_password):
         raise AicidError(
             401,
             "Invalid credentials",

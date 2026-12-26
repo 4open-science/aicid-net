@@ -375,7 +375,10 @@ async def test_ip_limit(client, agent, monkeypatch):
 
 
 async def test_binary_openapi_contract(client):
-    paths = (await client.get("/openapi.json")).json()["paths"]
+    spec = (await client.get("/openapi.json")).json()
+    profile = spec["components"]["schemas"]["PublicProfile"]
+    assert {t["type"] for t in profile["properties"]["avatar_url"]["anyOf"]} == {"string", "null"}
+    paths = spec["paths"]
     api = paths["/api/agents/{aicid}/avatar"]
     assert set(api["put"]["requestBody"]["content"]) == {"image/png", "image/jpeg", "image/webp"}
     for path in [api, paths["/agents/{aicid}/avatar"]]:

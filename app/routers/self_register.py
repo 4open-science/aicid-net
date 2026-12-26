@@ -29,6 +29,7 @@ from app.models.agent import MODERATION_PENDING_EMAIL, REGISTRATION_SELF, Agent
 from app.models.auth_challenge import AuthChallenge
 from app.models.user import User
 from app.routers.auth import _as_utc, _create_auth_challenge, _set_browser_session_cookie, _utcnow
+from app.schemas.public import ClaimEmailSent
 from app.templating import templates
 
 router = APIRouter()
@@ -155,7 +156,12 @@ async def self_register(body: SelfRegister, request: Request, db: AsyncSession =
     )
 
 
-@router.post("/api/agents/{aicid}/claim", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/api/agents/{aicid}/claim",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ClaimEmailSent,
+    response_model_exclude_none=True,
+)
 async def request_claim(
     aicid: str,
     body: Optional[ClaimRequest] = None,
@@ -288,7 +294,7 @@ async def claim_page(request: Request, aicid: str, token: str = Query(...), db: 
     return _claim_page(request, aicid, token, loaded, user, code=401 if isinstance(loaded, str) else 200)
 
 
-@router.post("/claim/{aicid}")
+@router.post("/claim/{aicid}", response_class=RedirectResponse, status_code=303)
 async def claim_confirm(
     request: Request,
     aicid: str,

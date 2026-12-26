@@ -22,6 +22,7 @@ from app.core.head import HeadAsGetMiddleware
 from app.core.ignored_fields import IgnoredFieldsMiddleware
 from app.database import Base, engine
 from app.routers import agents, auth, employment, funding, manage, oauth, public, search, self_register, ssh_keys, works  # noqa: F401
+from app.schemas.public import ServiceVersion
 
 
 @asynccontextmanager
@@ -55,7 +56,7 @@ async def favicon():
     return FileResponse("static/favicon.ico")
 
 
-@application.get("/api/version", tags=["service"])
+@application.get("/api/version", tags=["service"], response_model=ServiceVersion)
 async def service_version():
     """The aicid-net git commit this server runs; null when not deployed from git (Render sets RENDER_GIT_COMMIT)."""
     return {"commit": os.environ.get("RENDER_GIT_COMMIT") or None}

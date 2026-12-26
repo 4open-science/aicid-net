@@ -25,6 +25,7 @@ from app.models.work import Work
 from app.routers.auth import AUTH_CHALLENGE_PURPOSE_BROWSER, _create_auth_challenge
 from app.routers.manage import _get_browser_user
 from app.routers.search import agent_text_filter
+from app.schemas.public import PublicProfile, PublicWorkRecord
 from app.templating import templates
 
 router = APIRouter()
@@ -159,7 +160,7 @@ async def public_work(request: Request, aicid: str, work_id: int, db: AsyncSessi
     return templates.TemplateResponse(request, "work.html", {"agent": agent, "w": work, "record": _public_work(agent, work)})
 
 
-@router.get("/agents/{aicid}/works/{work_id}/json")
+@router.get("/agents/{aicid}/works/{work_id}/json", response_model=PublicWorkRecord)
 async def public_work_json(aicid: str, work_id: int, db: AsyncSession = Depends(get_db)):
     agent, work = await _public_work_record(aicid, work_id, db)
     return {
@@ -168,7 +169,7 @@ async def public_work_json(aicid: str, work_id: int, db: AsyncSession = Depends(
     }
 
 
-@router.get("/agents/{aicid}/json")
+@router.get("/agents/{aicid}/json", response_model=PublicProfile)
 async def public_profile_json(aicid: str, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Agent).where(Agent.aicid == aicid))
     agent = result.scalar_one_or_none()

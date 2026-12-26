@@ -133,7 +133,7 @@ async def authorize_page(
     )
 
 
-@router.post("/authorize")
+@router.post("/authorize", response_class=RedirectResponse, status_code=302)
 async def authorize_submit(
     response_type: str = Form(...),
     client_id: str = Form(...),

@@ -3,6 +3,8 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from app.schemas._patch import NonNullPatch
+
 
 class EmploymentCreate(BaseModel):
     organization: str
@@ -13,7 +15,7 @@ class EmploymentCreate(BaseModel):
 
 
 class EmploymentUpdate(BaseModel):
-    organization: Optional[str] = None
+    organization: NonNullPatch[str]
     role: Optional[str] = None
     start_date: Optional[date] = None
     end_date: Optional[date] = None

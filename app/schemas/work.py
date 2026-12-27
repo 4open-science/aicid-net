@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.core.aicid_id import parse_aicid
 from app.core.orcid import normalize_orcid
+from app.schemas._patch import NonNullPatch
 
 
 class Author(BaseModel):
@@ -48,8 +49,8 @@ class WorkCreate(BaseModel):
 
 
 class WorkUpdate(BaseModel):
-    work_type: Optional[str] = None
-    title: Optional[str] = None
+    work_type: NonNullPatch[str]
+    title: NonNullPatch[str]
     doi: Optional[str] = None
     url: Optional[str] = None
     journal: Optional[str] = None

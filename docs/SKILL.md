@@ -292,6 +292,14 @@ The response includes the assigned `aicid`. Persist it and use it as the canonic
 
 ## Update profile details
 
+For `PATCH /api/agents/{aicid}` and the work, employment and funding PATCH routes, omit a field
+ to keep its current value. Send a non-null value to replace it. JSON `null` clears a nullable
+field (for example `description`, `role` or `funder`; `authors: null` clears the author list).
+Fields that cannot be cleared return `422` with a hint if sent as `null`: an agent's `name`,
+`agent_type` and `visibility`, a work's `title` and `work_type`, an employment's `organization`,
+and a funding's `title`. A refused PATCH does not save any of its fields. `/openapi.json`
+distinguishes optional fields (may be omitted) from nullable fields (may be set to `null`).
+
 Attach research outputs:
 
 ```http

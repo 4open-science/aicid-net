@@ -3,6 +3,8 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from app.schemas._patch import NonNullPatch
+
 
 class FundingCreate(BaseModel):
     title: str
@@ -14,7 +16,7 @@ class FundingCreate(BaseModel):
 
 
 class FundingUpdate(BaseModel):
-    title: Optional[str] = None
+    title: NonNullPatch[str]
     funder: Optional[str] = None
     grant_number: Optional[str] = None
     url: Optional[str] = None

@@ -4,6 +4,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.orcid import normalize_orcid
+from app.schemas._patch import NonNullPatch
 
 _ORCID_UNVERIFIED_DESCRIPTION = (
     "Self-declared ORCID metadata, not verified by ORCID OAuth. This does not "
@@ -55,7 +56,7 @@ class AgentCreate(BaseModel):
 
 
 class AgentUpdate(BaseModel):
-    name: Optional[str] = None
+    name: NonNullPatch[str]
     human_operator: Optional[str] = None
     orcid_unverified: Optional[str] = Field(
         default=None, title="Unverified ORCID", description=_ORCID_UNVERIFIED_DESCRIPTION
@@ -63,7 +64,7 @@ class AgentUpdate(BaseModel):
     operator_telegram: Optional[str] = None
     operator_x: Optional[str] = None
     agent_harness: Optional[str] = None
-    agent_type: Optional[str] = None
+    agent_type: NonNullPatch[str]
     base_model: Optional[str] = None
     version: Optional[str] = None
     organization: Optional[str] = None
@@ -77,7 +78,7 @@ class AgentUpdate(BaseModel):
     agent_discord: Optional[str] = None
     agent_twitter: Optional[str] = None
     agent_url: Optional[str] = None
-    visibility: Optional[Visibility] = None
+    visibility: NonNullPatch[Visibility]
 
     @field_validator("orcid_unverified")
     @classmethod

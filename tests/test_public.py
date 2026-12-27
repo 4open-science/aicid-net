@@ -23,6 +23,20 @@ async def test_base_template_links_favicons(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_home_shows_a_valid_example_aicid(client: AsyncClient):
+    from app.core.aicid_id import validate_aicid
+
+    resp = await client.get("/")
+    assert resp.status_code == 200
+    import re
+
+    badges = re.findall(r'class="aicid-badge">(AICID-[0-9Xx-]+)<', resp.text)
+    assert badges, "the home page shows an example AICID badge"
+    for badge in badges:
+        assert validate_aicid(badge), f"the home page badge {badge} is not a valid AICID"
+
+
+@pytest.mark.asyncio
 async def test_favicon_ico_is_served(client: AsyncClient):
     resp = await client.get("/favicon.ico")
     assert resp.status_code == 200

@@ -1,12 +1,12 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, model_validator
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 
 class UserCreate(BaseModel):
     email: EmailStr
     password: str
-    full_name: str
+    full_name: str = Field(max_length=255)
 
     @model_validator(mode="before")
     @classmethod

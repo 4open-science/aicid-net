@@ -299,7 +299,7 @@ async def claim_confirm(
     request: Request,
     aicid: str,
     token: str = Form(...),
-    full_name: Optional[str] = Form(None),
+    full_name: Optional[str] = Form(None, max_length=255),
     db: AsyncSession = Depends(get_db),
 ):
     loaded = await _load_claim(aicid, token, db)

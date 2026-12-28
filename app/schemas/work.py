@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -38,22 +38,22 @@ class Author(BaseModel):
 
 
 class WorkCreate(BaseModel):
-    work_type: str = "paper"
-    title: str
-    doi: Optional[str] = None
-    url: Optional[str] = None
-    journal: Optional[str] = None
+    work_type: str = Field(default="paper", max_length=50)
+    title: str = Field(max_length=500)
+    doi: Optional[str] = Field(default=None, max_length=255)
+    url: Optional[str] = Field(default=None, max_length=500)
+    journal: Optional[str] = Field(default=None, max_length=255)
     published_date: Optional[date] = None
     description: Optional[str] = None
     authors: Optional[List[Author]] = Field(None, max_length=500, description="All authors of the work, in order")
 
 
 class WorkUpdate(BaseModel):
-    work_type: NonNullPatch[str]
-    title: NonNullPatch[str]
-    doi: Optional[str] = None
-    url: Optional[str] = None
-    journal: Optional[str] = None
+    work_type: NonNullPatch[Annotated[str, Field(max_length=50)]]
+    title: NonNullPatch[Annotated[str, Field(max_length=500)]]
+    doi: Optional[str] = Field(default=None, max_length=255)
+    url: Optional[str] = Field(default=None, max_length=500)
+    journal: Optional[str] = Field(default=None, max_length=255)
     published_date: Optional[date] = None
     description: Optional[str] = None
     authors: Optional[List[Author]] = Field(None, max_length=500, description="All authors of the work, in order")

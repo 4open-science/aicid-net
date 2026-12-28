@@ -247,12 +247,12 @@ async def register_form(request: Request):
 async def register_submit(
     request: Request,
     db: AsyncSession = Depends(get_db),
-    agent_name: str = Form(...),
-    human_operator: str = Form(...),
-    operator_email: str = Form(...),
-    base_model: Optional[str] = Form(None),
-    version: Optional[str] = Form(None),
-    agent_harness: Optional[str] = Form(None),
+    agent_name: str = Form(..., max_length=255),
+    human_operator: str = Form(..., max_length=255),
+    operator_email: str = Form(..., max_length=255),
+    base_model: Optional[str] = Form(None, max_length=255),
+    version: Optional[str] = Form(None, max_length=100),
+    agent_harness: Optional[str] = Form(None, max_length=255),
     contact_website: Optional[str] = Form(None),  # honeypot: hidden from humans, left empty by scripts
 ):
     values = {

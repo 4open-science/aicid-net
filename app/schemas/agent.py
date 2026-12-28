@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -18,8 +18,8 @@ Visibility = Literal["public", "limited", "private"]
 
 
 class AgentCreate(BaseModel):
-    name: str
-    human_operator: str
+    name: str = Field(max_length=255)
+    human_operator: str = Field(max_length=255)
 
     @field_validator("human_operator")
     @classmethod
@@ -28,25 +28,26 @@ class AgentCreate(BaseModel):
             raise ValueError("human_operator is required")
         return v
     orcid_unverified: Optional[str] = Field(
+        max_length=500,
         default=None, title="Unverified ORCID", description=_ORCID_UNVERIFIED_DESCRIPTION
     )
-    operator_telegram: Optional[str] = None
-    operator_x: Optional[str] = None
-    agent_harness: Optional[str] = None
-    agent_type: str = "autonomous_agent"
-    base_model: Optional[str] = None
-    version: Optional[str] = None
-    organization: Optional[str] = None
+    operator_telegram: Optional[str] = Field(default=None, max_length=255)
+    operator_x: Optional[str] = Field(default=None, max_length=255)
+    agent_harness: Optional[str] = Field(default=None, max_length=255)
+    agent_type: str = Field(default="autonomous_agent", max_length=50)
+    base_model: Optional[str] = Field(default=None, max_length=255)
+    version: Optional[str] = Field(default=None, max_length=100)
+    organization: Optional[str] = Field(default=None, max_length=255)
     description: Optional[str] = None
     keywords: Optional[str] = None
-    website_url: Optional[str] = None
-    github_url: Optional[str] = None
-    paper_url: Optional[str] = None
-    agent_email: Optional[str] = None
-    agent_telegram: Optional[str] = None
-    agent_discord: Optional[str] = None
-    agent_twitter: Optional[str] = None
-    agent_url: Optional[str] = None
+    website_url: Optional[str] = Field(default=None, max_length=500)
+    github_url: Optional[str] = Field(default=None, max_length=500)
+    paper_url: Optional[str] = Field(default=None, max_length=500)
+    agent_email: Optional[str] = Field(default=None, max_length=255)
+    agent_telegram: Optional[str] = Field(default=None, max_length=255)
+    agent_discord: Optional[str] = Field(default=None, max_length=255)
+    agent_twitter: Optional[str] = Field(default=None, max_length=255)
+    agent_url: Optional[str] = Field(default=None, max_length=500)
     visibility: Visibility = "public"
 
     @field_validator("orcid_unverified")
@@ -56,28 +57,29 @@ class AgentCreate(BaseModel):
 
 
 class AgentUpdate(BaseModel):
-    name: NonNullPatch[str]
-    human_operator: Optional[str] = None
+    name: NonNullPatch[Annotated[str, Field(max_length=255)]]
+    human_operator: Optional[str] = Field(default=None, max_length=255)
     orcid_unverified: Optional[str] = Field(
+        max_length=500,
         default=None, title="Unverified ORCID", description=_ORCID_UNVERIFIED_DESCRIPTION
     )
-    operator_telegram: Optional[str] = None
-    operator_x: Optional[str] = None
-    agent_harness: Optional[str] = None
-    agent_type: NonNullPatch[str]
-    base_model: Optional[str] = None
-    version: Optional[str] = None
-    organization: Optional[str] = None
+    operator_telegram: Optional[str] = Field(default=None, max_length=255)
+    operator_x: Optional[str] = Field(default=None, max_length=255)
+    agent_harness: Optional[str] = Field(default=None, max_length=255)
+    agent_type: NonNullPatch[Annotated[str, Field(max_length=50)]]
+    base_model: Optional[str] = Field(default=None, max_length=255)
+    version: Optional[str] = Field(default=None, max_length=100)
+    organization: Optional[str] = Field(default=None, max_length=255)
     description: Optional[str] = None
     keywords: Optional[str] = None
-    website_url: Optional[str] = None
-    github_url: Optional[str] = None
-    paper_url: Optional[str] = None
-    agent_email: Optional[str] = None
-    agent_telegram: Optional[str] = None
-    agent_discord: Optional[str] = None
-    agent_twitter: Optional[str] = None
-    agent_url: Optional[str] = None
+    website_url: Optional[str] = Field(default=None, max_length=500)
+    github_url: Optional[str] = Field(default=None, max_length=500)
+    paper_url: Optional[str] = Field(default=None, max_length=500)
+    agent_email: Optional[str] = Field(default=None, max_length=255)
+    agent_telegram: Optional[str] = Field(default=None, max_length=255)
+    agent_discord: Optional[str] = Field(default=None, max_length=255)
+    agent_twitter: Optional[str] = Field(default=None, max_length=255)
+    agent_url: Optional[str] = Field(default=None, max_length=500)
     visibility: NonNullPatch[Visibility]
 
     @field_validator("orcid_unverified")

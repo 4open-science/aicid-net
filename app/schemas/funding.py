@@ -1,25 +1,25 @@
 from datetime import date, datetime
-from typing import Optional
+from typing import Annotated, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas._patch import NonNullPatch
 
 
 class FundingCreate(BaseModel):
-    title: str
-    funder: Optional[str] = None
-    grant_number: Optional[str] = None
-    url: Optional[str] = None
+    title: str = Field(max_length=500)
+    funder: Optional[str] = Field(default=None, max_length=255)
+    grant_number: Optional[str] = Field(default=None, max_length=100)
+    url: Optional[str] = Field(default=None, max_length=500)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
 
 
 class FundingUpdate(BaseModel):
-    title: NonNullPatch[str]
-    funder: Optional[str] = None
-    grant_number: Optional[str] = None
-    url: Optional[str] = None
+    title: NonNullPatch[Annotated[str, Field(max_length=500)]]
+    funder: Optional[str] = Field(default=None, max_length=255)
+    grant_number: Optional[str] = Field(default=None, max_length=100)
+    url: Optional[str] = Field(default=None, max_length=500)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
 

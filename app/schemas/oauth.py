@@ -1,12 +1,12 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class OAuthClientCreate(BaseModel):
-    name: str
+    name: str = Field(max_length=255)
     redirect_uris: str  # newline-separated list of allowed redirect URIs
-    scopes: str = "read:agent"
+    scopes: str = Field(default="read:agent", max_length=500)
 
 
 class OAuthClientRead(BaseModel):

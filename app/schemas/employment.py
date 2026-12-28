@@ -1,22 +1,22 @@
 from datetime import date, datetime
-from typing import Optional
+from typing import Annotated, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas._patch import NonNullPatch
 
 
 class EmploymentCreate(BaseModel):
-    organization: str
-    role: Optional[str] = None
+    organization: str = Field(max_length=255)
+    role: Optional[str] = Field(default=None, max_length=255)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
     description: Optional[str] = None
 
 
 class EmploymentUpdate(BaseModel):
-    organization: NonNullPatch[str]
-    role: Optional[str] = None
+    organization: NonNullPatch[Annotated[str, Field(max_length=255)]]
+    role: Optional[str] = Field(default=None, max_length=255)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
     description: Optional[str] = None

@@ -1,11 +1,11 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class SSHKeyCreate(BaseModel):
-    label: str
+    label: str = Field(max_length=255)
     public_key: str
 
     @field_validator("public_key")

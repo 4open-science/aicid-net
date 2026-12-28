@@ -148,12 +148,43 @@ async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
 
     errors = jsonable_encoder(exc.errors())
     hint = _validation_hint(errors)
-    if _form_route_sent_other(request):
+    body_hint = _body_encoding_hint(request, errors)
+    if body_hint is not None:
+        hint = body_hint
+    elif _form_route_sent_other(request):
         hint = (
             f"{request.method} {request.url.path} reads form fields, not a JSON body: send them as "
             "Content-Type: application/x-www-form-urlencoded (e.g. curl -d name=value). " + hint
         )
     return JSONResponse(_body(errors, hint, TOP), status_code=422)
+
+
+def _body_encoding_hint(request: Request, errors: list[Any]) -> str | None:
+    """The body itself is unreadable: not JSON, or not sent as JSON to a route that reads JSON."""
+    route = f"{request.method} {request.url.path}"
+    for err in errors:
+        if err.get("type") == "json_invalid":
+            loc = err.get("loc", ())
+            where = f" at character {loc[-1]}" if len(loc) > 1 and isinstance(loc[-1], int) else ""
+            reason = (err.get("ctx") or {}).get("error") or "JSON decode error"
+            return (
+                f"The body of {route} is not valid JSON: {reason}{where}. Send a JSON object with "
+                "Content-Type: application/json (e.g. curl --json '{\"name\": \"value\"}'); "
+                "its schema is at /openapi.json."
+            )
+    if _form_route_sent_other(request) or not any(
+        err.get("type") in ("model_attributes_type", "dict_type") and tuple(err.get("loc", ())) == ("body",)
+        for err in errors
+    ):
+        return None
+    ctype = request.headers.get("content-type", "").split(";")[0].strip() or "no Content-Type"
+    if ctype == "application/json":
+        return None
+    return (
+        f"{route} reads a JSON object, and the body was sent as {ctype}: send it as "
+        "Content-Type: application/json (e.g. curl --json '{\"name\": \"value\"}'), not as form "
+        "fields (curl -d). The schema of the object is at /openapi.json."
+    )
 
 
 def _form_route_sent_other(request: Request) -> bool:

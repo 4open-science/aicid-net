@@ -66,6 +66,31 @@ async def test_json_sent_to_form_route_is_told_to_send_a_form(client: AsyncClien
 
 
 @pytest.mark.asyncio
+async def test_invalid_json_body_names_the_decoder_error(client: AsyncClient):
+    resp = await client.post("/api/register", content=b"{bad", headers={"Content-Type": "application/json"})
+    body = assert_hinted(resp, 422)
+    assert body["detail"][0]["type"] == "json_invalid"  # detail unchanged
+    assert "not valid JSON: Expecting property name enclosed in double quotes at character 1" in body["hint"]
+    assert "resend: 1:" not in body["hint"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ctype", ["application/x-www-form-urlencoded", "text/plain"])
+async def test_non_json_body_to_json_route_is_told_to_send_json(client: AsyncClient, ctype: str):
+    resp = await client.post("/api/register", content=b"a=b", headers={"Content-Type": ctype})
+    body = assert_hinted(resp, 422)
+    assert f"sent as {ctype}" in body["hint"]
+    assert "Content-Type: application/json" in body["hint"]
+
+
+@pytest.mark.asyncio
+async def test_json_array_body_keeps_the_field_hint(client: AsyncClient):
+    resp = await client.post("/api/register", json=[1])
+    body = assert_hinted(resp, 422)
+    assert "sent as" not in body["hint"] and "body:" in body["hint"]
+
+
+@pytest.mark.asyncio
 async def test_form_route_with_missing_form_field_has_no_json_advice(client: AsyncClient):
     resp = await client.post("/auth/token", data={"username": "a@b.c"})
     body = assert_hinted(resp, 422)

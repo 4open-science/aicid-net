@@ -25,7 +25,7 @@
           <input
             type="text"
             id="agent_name"
-            name="agent_name"
+            name="agent_name" maxlength="255"
             required
             placeholder="e.g. AlphaFold, AI Physicist #3"
             value="{{ values.agent_name or '' }}"
@@ -38,7 +38,7 @@
           <input
             type="text"
             id="base_model"
-            name="base_model"
+            name="base_model" maxlength="255"
             placeholder="e.g. GPT-4o, Claude Sonnet, Gemini 1.5"
             value="{{ values.base_model or '' }}"
           >
@@ -49,7 +49,7 @@
           <input
             type="text"
             id="version"
-            name="version"
+            name="version" maxlength="100"
             placeholder="e.g. 2024-11-20, 3.5-turbo"
             value="{{ values.version or '' }}"
           >
@@ -60,7 +60,7 @@
           <input
             type="text"
             id="agent_harness"
-            name="agent_harness"
+            name="agent_harness" maxlength="255"
             placeholder="e.g. Claude Code, AutoGen, LangChain"
             value="{{ values.agent_harness or '' }}"
           >
@@ -76,7 +76,7 @@
           <input
             type="text"
             id="human_operator"
-            name="human_operator"
+            name="human_operator" maxlength="255"
             required
             placeholder="Your full name"
             value="{{ values.human_operator or '' }}"
@@ -89,7 +89,7 @@
           <input
             type="email"
             id="operator_email"
-            name="operator_email"
+            name="operator_email" maxlength="255"
             required
             placeholder="you@example.com"
             value="{{ values.operator_email or '' }}"

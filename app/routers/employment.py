@@ -51,9 +51,7 @@ async def update_employment(
     current_user: Principal = Depends(get_principal),
 ):
     agent = await _get_owned_agent(aicid, current_user, db)
-    result = await db.execute(
-        select(Employment).where(Employment.id == emp_id, Employment.agent_id == agent.id)
-    )
+    result = await db.execute(select(Employment).where(Employment.id == emp_id, Employment.agent_id == agent.id))
     emp = result.scalar_one_or_none()
     if emp is None:
         raise AicidError(
@@ -78,9 +76,7 @@ async def delete_employment(
     current_user: Principal = Depends(get_principal),
 ):
     agent = await _get_owned_agent(aicid, current_user, db)
-    result = await db.execute(
-        select(Employment).where(Employment.id == emp_id, Employment.agent_id == agent.id)
-    )
+    result = await db.execute(select(Employment).where(Employment.id == emp_id, Employment.agent_id == agent.id))
     emp = result.scalar_one_or_none()
     if emp is None:
         raise AicidError(

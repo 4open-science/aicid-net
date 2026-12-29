@@ -33,6 +33,9 @@ jobs:
       - name: Lint
         run: ruff check app tests migrations
 
+      - name: Format
+        run: ruff format --check app tests migrations
+
       - name: Type check
         run: mypy app
 

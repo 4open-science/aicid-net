@@ -16,9 +16,7 @@ class OAuthClient(Base):
     client_secret_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     redirect_uris: Mapped[str] = mapped_column(Text, nullable=False)  # newline-separated
-    scopes: Mapped[str] = mapped_column(
-        String(500), default="read:agent"
-    )  # space-separated
+    scopes: Mapped[str] = mapped_column(String(500), default="read:agent")  # space-separated
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     owner = relationship("User", back_populates="oauth_clients")

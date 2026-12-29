@@ -72,7 +72,9 @@ async def _main(args: argparse.Namespace) -> int:
                 print(json.dumps(items, indent=2))
             else:
                 for item in items:
-                    print(f"{item['created_at'][:16]}  {item['aicid']}  {item['status']:<13}  {item['email']}  {item['name']}")
+                    print(
+                        f"{item['created_at'][:16]}  {item['aicid']}  {item['status']:<13}  {item['email']}  {item['name']}"
+                    )
             return 0
         if args.command == "remove-avatar":
             agent_id = await db.scalar(select(Agent.id).where(Agent.aicid == args.aicid))

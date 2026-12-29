@@ -197,7 +197,7 @@ async def request_claim(
         raise AicidError(
             422,
             "operator_email is required (none was given at registration)",
-            hint="Send a JSON body {\"operator_email\": \"<your human operator's e-mail>\"}; the claim link is mailed there.",
+            hint='Send a JSON body {"operator_email": "<your human operator\'s e-mail>"}; the claim link is mailed there.',
             section=errors.CLAIM,
         )
     email = str(email).lower()

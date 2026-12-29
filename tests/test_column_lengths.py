@@ -51,7 +51,9 @@ RENAMED = {
 def _string_max(prop: dict) -> int | None | str:
     """maxLength of a string property; 'n/a' when it is not a plain string."""
     branches = prop.get("anyOf", [prop])
-    lengths = [b.get("maxLength") for b in branches if b.get("type") == "string" and "enum" not in b and "format" not in b]
+    lengths = [
+        b.get("maxLength") for b in branches if b.get("type") == "string" and "enum" not in b and "format" not in b
+    ]
     if not lengths:
         return "n/a"
     return None if None in lengths else max(lengths)
@@ -81,17 +83,29 @@ def test_every_stored_request_string_is_bounded_by_its_column():
                 continue
             checked += 1
             if declared is None or declared > limit:
-                gaps.append(f"{schema_name}.{prop_name}: maxLength {declared} > {model.__name__}.{column} String({limit})")
+                gaps.append(
+                    f"{schema_name}.{prop_name}: maxLength {declared} > {model.__name__}.{column} String({limit})"
+                )
     assert checked >= 80  # the check must actually see the schemas (guards a renamed component)
     assert gaps == []
 
 
 @pytest.mark.parametrize(
     "kind,field,limit",
-    [("agent", "name", 255), ("agent", "version", 100), ("work", "title", 500), ("funding", "grant_number", 100), ("employment", "role", 255)],
+    [
+        ("agent", "name", 255),
+        ("agent", "version", 100),
+        ("work", "title", 500),
+        ("funding", "grant_number", 100),
+        ("employment", "role", 255),
+    ],
 )
 async def test_over_long_patch_is_hinted_422_and_limit_itself_is_stored(
-    client: AsyncClient, db_session: AsyncSession, kind: str, field: str, limit: int,
+    client: AsyncClient,
+    db_session: AsyncSession,
+    kind: str,
+    field: str,
+    limit: int,
 ):
     path, _, headers = await owned_record(db_session, kind)
     refused = await client.patch(path, headers=headers, json={field: "x" * (limit + 1)})

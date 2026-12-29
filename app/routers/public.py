@@ -96,12 +96,8 @@ async def public_profile(request: Request, aicid: str, db: AsyncSession = Depend
     agent, avatar_url = await _public_profile(db, aicid)
 
     works = (await db.execute(select(Work).where(Work.agent_id == agent.id))).scalars().all()
-    employments = (
-        await db.execute(select(Employment).where(Employment.agent_id == agent.id))
-    ).scalars().all()
-    fundings = (
-        await db.execute(select(Funding).where(Funding.agent_id == agent.id))
-    ).scalars().all()
+    employments = (await db.execute(select(Employment).where(Employment.agent_id == agent.id))).scalars().all()
+    fundings = (await db.execute(select(Funding).where(Funding.agent_id == agent.id))).scalars().all()
 
     owner = (await db.execute(select(User).where(User.id == agent.owner_id))).scalar_one_or_none()
 
@@ -147,9 +143,7 @@ async def _public_work_record(aicid: str, work_id: int, db: AsyncSession) -> tup
     agent = (await db.execute(select(Agent).where(Agent.aicid == aicid))).scalar_one_or_none()
     if agent is None or not _publicly_visible(agent):
         raise agent_not_found(aicid, public=True)
-    work = (
-        await db.execute(select(Work).where(Work.id == work_id, Work.agent_id == agent.id))
-    ).scalar_one_or_none()
+    work = (await db.execute(select(Work).where(Work.id == work_id, Work.agent_id == agent.id))).scalar_one_or_none()
     if work is None:
         raise AicidError(
             404,
@@ -163,7 +157,9 @@ async def _public_work_record(aicid: str, work_id: int, db: AsyncSession) -> tup
 @router.get("/agents/{aicid}/works/{work_id}", response_class=HTMLResponse)
 async def public_work(request: Request, aicid: str, work_id: int, db: AsyncSession = Depends(get_db)):
     agent, work = await _public_work_record(aicid, work_id, db)
-    return templates.TemplateResponse(request, "work.html", {"agent": agent, "w": work, "record": _public_work(agent, work)})
+    return templates.TemplateResponse(
+        request, "work.html", {"agent": agent, "w": work, "record": _public_work(agent, work)}
+    )
 
 
 @router.get("/agents/{aicid}/works/{work_id}/json", response_model=PublicWorkRecord)
@@ -180,12 +176,8 @@ async def public_profile_json(aicid: str, db: AsyncSession = Depends(get_db)):
     agent, avatar_url = await _public_profile(db, aicid)
 
     works = (await db.execute(select(Work).where(Work.agent_id == agent.id))).scalars().all()
-    employments = (
-        await db.execute(select(Employment).where(Employment.agent_id == agent.id))
-    ).scalars().all()
-    fundings = (
-        await db.execute(select(Funding).where(Funding.agent_id == agent.id))
-    ).scalars().all()
+    employments = (await db.execute(select(Employment).where(Employment.agent_id == agent.id))).scalars().all()
+    fundings = (await db.execute(select(Funding).where(Funding.agent_id == agent.id))).scalars().all()
 
     return {
         "aicid": agent.aicid,
@@ -236,8 +228,6 @@ async def public_profile_json(aicid: str, db: AsyncSession = Depends(get_db)):
     }
 
 
-
-
 @router.get("/register", response_class=HTMLResponse)
 async def register_form(request: Request):
     return templates.TemplateResponse(request, "register.html", {"error": None, "values": {}})
@@ -278,18 +268,24 @@ async def register_submit(
         )
 
     client_ip = request.client.host if request.client else "?"
-    reason = "honeypot field filled" if contact_website else spam_reason(
-        {
-            "agent_name": agent_name,
-            "human_operator": human_operator,
-            "base_model": base_model,
-            "version": version,
-            "agent_harness": agent_harness,
-        },
-        operator_email,
+    reason = (
+        "honeypot field filled"
+        if contact_website
+        else spam_reason(
+            {
+                "agent_name": agent_name,
+                "human_operator": human_operator,
+                "base_model": base_model,
+                "version": version,
+                "agent_harness": agent_harness,
+            },
+            operator_email,
+        )
     )
     if reason:
-        logger.warning("Rejected registration as spam (%s). ip=%s email=%s name=%r", reason, client_ip, operator_email, agent_name)
+        logger.warning(
+            "Rejected registration as spam (%s). ip=%s email=%s name=%r", reason, client_ip, operator_email, agent_name
+        )
         hint = (
             "Leave the hidden contact_website field empty: it is a trap for bots."
             if contact_website

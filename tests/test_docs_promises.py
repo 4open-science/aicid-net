@@ -32,12 +32,16 @@ async def test_claim_without_body_uses_registration_email(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_deleted_aicid_is_never_reassigned(client: AsyncClient, auth_headers: dict, monkeypatch):
-    aicid = (await client.post("/api/agents", json={"name": "Doomed", "human_operator": "Alice"}, headers=auth_headers)).json()["aicid"]
+    aicid = (
+        await client.post("/api/agents", json={"name": "Doomed", "human_operator": "Alice"}, headers=auth_headers)
+    ).json()["aicid"]
     assert (await client.delete(f"/api/agents/{aicid}", headers=auth_headers)).status_code == 204
 
     from app.core import registry
 
     draws = iter([aicid, "AICID-0000-0000-0000-0000"])
     monkeypatch.setattr(registry, "generate_aicid", lambda: next(draws))
-    new = (await client.post("/api/agents", json={"name": "Newcomer", "human_operator": "Alice"}, headers=auth_headers)).json()["aicid"]
+    new = (
+        await client.post("/api/agents", json={"name": "Newcomer", "human_operator": "Alice"}, headers=auth_headers)
+    ).json()["aicid"]
     assert new == "AICID-0000-0000-0000-0000"

@@ -208,4 +208,3 @@ async def test_public_profile_includes_copy_aicid_button(
     assert "/static/js/copy-aicid.js" in resp.text
     js = await client.get("/static/js/copy-aicid.js")
     assert js.status_code == 200
-

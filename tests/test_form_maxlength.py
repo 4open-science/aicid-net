@@ -80,7 +80,9 @@ def test_form_text_fields_carry_the_server_limit_as_maxlength():
                     continue
                 checked += 1
                 if field.get("maxlength") != str(limit):
-                    wrong.append(f"{template.name} {action} {field['name']}: "
-                                 f"maxlength {field.get('maxlength')!r}, server {limit}")
+                    wrong.append(
+                        f"{template.name} {action} {field['name']}: "
+                        f"maxlength {field.get('maxlength')!r}, server {limit}"
+                    )
     assert checked >= 20, "the check found too few bounded form fields: the parser no longer reads the templates"
     assert wrong == []

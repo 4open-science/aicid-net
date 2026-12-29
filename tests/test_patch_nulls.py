@@ -55,13 +55,27 @@ async def owned_record(db: AsyncSession, kind: str) -> tuple[str, str, dict[str,
 
 @pytest.mark.parametrize("kind,field,replacement", REQUIRED_VALUES)
 async def test_null_is_hinted_refusal_without_partial_write(
-    client: AsyncClient, db_session: AsyncSession, kind: str, field: str, replacement: str,
+    client: AsyncClient,
+    db_session: AsyncSession,
+    kind: str,
+    field: str,
+    replacement: str,
 ):
     path, read_path, headers = await owned_record(db_session, kind)
     before = await client.get(read_path, headers=headers)
     assert before.status_code == 200
     # A valid sibling must not be written when any field is invalid.
-    sibling = "agent_type" if kind == "agent" and field == "name" else "name" if kind == "agent" else "role" if kind == "employment" else "funder" if kind == "funding" else "description"
+    sibling = (
+        "agent_type"
+        if kind == "agent" and field == "name"
+        else "name"
+        if kind == "agent"
+        else "role"
+        if kind == "employment"
+        else "funder"
+        if kind == "funding"
+        else "description"
+    )
     response = await client.patch(path, headers=headers, json={field: None, sibling: "Do not save"})
     assert response.status_code == 422, response.text
     body = response.json()
@@ -82,7 +96,11 @@ async def test_null_is_hinted_refusal_without_partial_write(
 
 @pytest.mark.parametrize("kind,field,replacement", REQUIRED_VALUES)
 async def test_omission_preserves_and_non_null_replacement_is_stored(
-    client: AsyncClient, db_session: AsyncSession, kind: str, field: str, replacement: str,
+    client: AsyncClient,
+    db_session: AsyncSession,
+    kind: str,
+    field: str,
+    replacement: str,
 ):
     path, read_path, headers = await owned_record(db_session, kind)
     before = (await client.get(read_path, headers=headers)).json()
@@ -98,7 +116,10 @@ async def test_omission_preserves_and_non_null_replacement_is_stored(
 
 @pytest.mark.parametrize("kind,field,replacement", REQUIRED_VALUES)
 async def test_openapi_declares_optional_but_not_nullable(
-    client: AsyncClient, kind: str, field: str, replacement: str,
+    client: AsyncClient,
+    kind: str,
+    field: str,
+    replacement: str,
 ):
     schema = (await client.get("/openapi.json")).json()["components"]["schemas"][SCHEMAS[kind]]
     assert field not in schema.get("required", [])
@@ -110,15 +131,23 @@ async def test_openapi_declares_optional_but_not_nullable(
         assert prop["enum"] == ["public", "limited", "private"]
 
 
-@pytest.mark.parametrize("kind,field,value,cleared", [
-    ("agent", "description", "A description", None),
-    ("employment", "role", "Research assistant", None),
-    ("funding", "funder", "Research Council", None),
-    ("work", "description", "A contribution", None),
-    ("work", "authors", [{"name": "Ada", "aicid": None, "orcid": None}], []),
-])
+@pytest.mark.parametrize(
+    "kind,field,value,cleared",
+    [
+        ("agent", "description", "A description", None),
+        ("employment", "role", "Research assistant", None),
+        ("funding", "funder", "Research Council", None),
+        ("work", "description", "A contribution", None),
+        ("work", "authors", [{"name": "Ada", "aicid": None, "orcid": None}], []),
+    ],
+)
 async def test_nullable_fields_can_still_be_cleared(
-    client: AsyncClient, db_session: AsyncSession, kind: str, field: str, value: object, cleared: object,
+    client: AsyncClient,
+    db_session: AsyncSession,
+    kind: str,
+    field: str,
+    value: object,
+    cleared: object,
 ):
     path, read_path, headers = await owned_record(db_session, kind)
     populated = await client.patch(path, headers=headers, json={field: value})

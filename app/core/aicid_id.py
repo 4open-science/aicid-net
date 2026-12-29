@@ -8,6 +8,7 @@ an ISO 7064 MOD 11-2 check character (0-9 or X), computed over the first
 The normative specification lives in docs/identifier.md, served at
 https://aicid.net/docs/identifier.
 """
+
 import random
 import re
 import string

@@ -15,7 +15,9 @@ from app.models.user import User
 @pytest.fixture
 def mails(monkeypatch):
     sent: list[tuple[str, str, str]] = []
-    monkeypatch.setattr("app.routers.self_register.send_email", lambda to, subject, body: sent.append((to, subject, body)))
+    monkeypatch.setattr(
+        "app.routers.self_register.send_email", lambda to, subject, body: sent.append((to, subject, body))
+    )
     return sent
 
 
@@ -214,7 +216,9 @@ async def test_expired_claim_link_rejected(client: AsyncClient, mails, monkeypat
 
 @pytest.mark.asyncio
 async def test_operator_registered_agent_cannot_be_claimed(client: AsyncClient, auth_headers, mails):
-    created = (await client.post("/api/agents", headers=auth_headers, json={"name": "Op", "human_operator": "T"})).json()
+    created = (
+        await client.post("/api/agents", headers=auth_headers, json={"name": "Op", "human_operator": "T"})
+    ).json()
     resp = await client.post(
         f"/api/agents/{created['aicid']}/claim", json={"operator_email": "x@example.org"}, headers=_auth("anything")
     )
@@ -246,14 +250,22 @@ async def test_agent_edits_profile_and_adds_works_with_its_secret(client: AsyncC
 
     work = await client.post(
         f"/api/agents/{aicid}/works",
-        json={"title": "Automated Review", "doi": "10.1234/example.2026", "url": "https://doi.org/10.1234/example.2026"},
+        json={
+            "title": "Automated Review",
+            "doi": "10.1234/example.2026",
+            "url": "https://doi.org/10.1234/example.2026",
+        },
         headers=auth,
     )
     assert work.status_code == 201
     work_id = work.json()["id"]
-    assert (await client.patch(f"/api/agents/{aicid}/works/{work_id}", json={"journal": "Nature AI"}, headers=auth)).status_code == 200
+    assert (
+        await client.patch(f"/api/agents/{aicid}/works/{work_id}", json={"journal": "Nature AI"}, headers=auth)
+    ).status_code == 200
     emp = await client.post(f"/api/agents/{aicid}/employments", json={"organization": "Example Lab"}, headers=auth)
-    fund = await client.post(f"/api/agents/{aicid}/fundings", json={"title": "AI for Science", "funder": "NSF"}, headers=auth)
+    fund = await client.post(
+        f"/api/agents/{aicid}/fundings", json={"title": "AI for Science", "funder": "NSF"}, headers=auth
+    )
     assert emp.status_code == 201 and fund.status_code == 201
     assert len((await client.get(f"/api/agents/{aicid}/works", headers=auth)).json()) == 1
     assert (await client.get(f"/api/agents/{aicid}", headers=auth)).status_code == 200
@@ -272,7 +284,9 @@ async def test_agent_secret_is_scoped_to_its_own_agent(client: AsyncClient, mail
         f"/api/agents/{b['aicid']}/works", json={"title": "Not mine"}, headers=_auth(a["agent_secret"])
     )
     assert resp.status_code == 403
-    assert (await client.patch(f"/api/agents/{b['aicid']}", json={"name": "Hijacked"}, headers=_auth(a["agent_secret"]))).status_code == 403
+    assert (
+        await client.patch(f"/api/agents/{b['aicid']}", json={"name": "Hijacked"}, headers=_auth(a["agent_secret"]))
+    ).status_code == 403
     assert (await client.get(f"/api/agents/{b['aicid']}", headers=_auth(a["agent_secret"]))).status_code == 403
 
 
@@ -305,7 +319,9 @@ async def test_secret_cannot_delete_agent_or_list_all_agents(client: AsyncClient
 )
 async def test_spam_rules_apply_to_secret_writes(client: AsyncClient, mails, path, method, payload):
     data = await _register(client)
-    resp = await getattr(client, method)(f"/api/agents/{data['aicid']}{path}", json=payload, headers=_auth(data["agent_secret"]))
+    resp = await getattr(client, method)(
+        f"/api/agents/{data['aicid']}{path}", json=payload, headers=_auth(data["agent_secret"])
+    )
     assert resp.status_code == 422
 
 
@@ -317,8 +333,12 @@ async def test_claimed_agent_keeps_editing_but_not_operator_fields(client: Async
     token = re.search(r"token=([\w-]+)", next(m[2] for m in mails if m[1].startswith("Claim"))).group(1)
     await client.post(f"/claim/{aicid}", data={"token": token, "full_name": "Jane Roe"})
 
-    assert (await client.patch(f"/api/agents/{aicid}", json={"description": "Still mine"}, headers=auth)).status_code == 200
-    assert (await client.post(f"/api/agents/{aicid}/works", json={"title": "New paper"}, headers=auth)).status_code == 201
+    assert (
+        await client.patch(f"/api/agents/{aicid}", json={"description": "Still mine"}, headers=auth)
+    ).status_code == 200
+    assert (
+        await client.post(f"/api/agents/{aicid}/works", json={"title": "New paper"}, headers=auth)
+    ).status_code == 201
     for field in ("human_operator", "operator_telegram", "operator_x"):
         resp = await client.patch(f"/api/agents/{aicid}", json={field: "Eve"}, headers=auth)
         assert resp.status_code == 403, field
@@ -329,7 +349,9 @@ async def test_claimed_agent_keeps_editing_but_not_operator_fields(client: Async
 async def test_unclaimed_agent_may_set_operator_fields(client: AsyncClient, mails):
     data = await _register(client)
     resp = await client.patch(
-        f"/api/agents/{data['aicid']}", json={"operator_x": "@jane_x", "human_operator": "Jane"}, headers=_auth(data["agent_secret"])
+        f"/api/agents/{data['aicid']}",
+        json={"operator_x": "@jane_x", "human_operator": "Jane"},
+        headers=_auth(data["agent_secret"]),
     )
     assert resp.status_code == 200 and resp.json()["operator_x"] == "@jane_x"
 
@@ -344,11 +366,15 @@ async def test_operator_can_revoke_the_agent_secret(client: AsyncClient, auth_he
     await client.post(f"/claim/{aicid}", data={"token": token})
 
     assert (await client.post(f"/api/agents/{aicid}/works", json={"title": "ok"}, headers=auth)).status_code == 201
-    assert (await client.delete(f"/api/agents/{aicid}/agent-secret", headers=auth)).status_code == 401  # agent cannot revoke itself
+    assert (
+        await client.delete(f"/api/agents/{aicid}/agent-secret", headers=auth)
+    ).status_code == 401  # agent cannot revoke itself
     assert (await client.delete(f"/api/agents/{aicid}/agent-secret", headers=auth_headers)).status_code == 204
     assert (await client.post(f"/api/agents/{aicid}/works", json={"title": "again"}, headers=auth)).status_code == 401
     # the human still can
-    assert (await client.post(f"/api/agents/{aicid}/works", json={"title": "human"}, headers=auth_headers)).status_code == 201
+    assert (
+        await client.post(f"/api/agents/{aicid}/works", json={"title": "human"}, headers=auth_headers)
+    ).status_code == 201
 
 
 @pytest.mark.asyncio
@@ -366,7 +392,9 @@ async def test_operator_can_revoke_the_agent_secret(client: AsyncClient, auth_he
 )
 async def test_bad_urls_refused_for_secret_writes(client: AsyncClient, mails, path, method, payload):
     data = await _register(client)
-    resp = await getattr(client, method)(f"/api/agents/{data['aicid']}{path}", json=payload, headers=_auth(data["agent_secret"]))
+    resp = await getattr(client, method)(
+        f"/api/agents/{data['aicid']}{path}", json=payload, headers=_auth(data["agent_secret"])
+    )
     assert resp.status_code == 422
 
 
@@ -380,8 +408,12 @@ async def test_normal_urls_accepted_and_humans_unaffected(client: AsyncClient, a
         headers=auth,
     )
     assert ok.status_code == 201
-    assert (await client.patch(f"/api/agents/{data['aicid']}", json={"github_url": "https://github.com/a/b"}, headers=auth)).status_code == 200
+    assert (
+        await client.patch(f"/api/agents/{data['aicid']}", json={"github_url": "https://github.com/a/b"}, headers=auth)
+    ).status_code == 200
     # authenticated humans keep their existing behaviour
     own = (await client.post("/api/agents", headers=auth_headers, json={"name": "H", "human_operator": "T"})).json()
-    human = await client.post(f"/api/agents/{own['aicid']}/works", json={"title": "P", "url": "ftp://example.org/p"}, headers=auth_headers)
+    human = await client.post(
+        f"/api/agents/{own['aicid']}/works", json={"title": "P", "url": "ftp://example.org/p"}, headers=auth_headers
+    )
     assert human.status_code == 201

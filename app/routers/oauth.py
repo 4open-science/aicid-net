@@ -7,6 +7,7 @@ Endpoints:
   GET  /oauth/authorize         — show authorization page (GET) or redirect with code (POST)
   POST /oauth/token             — exchange code for access token
 """
+
 import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode

@@ -27,9 +27,9 @@ class AgentCreate(BaseModel):
         if not v or not v.strip():
             raise ValueError("human_operator is required")
         return v
+
     orcid_unverified: Optional[str] = Field(
-        max_length=500,
-        default=None, title="Unverified ORCID", description=_ORCID_UNVERIFIED_DESCRIPTION
+        max_length=500, default=None, title="Unverified ORCID", description=_ORCID_UNVERIFIED_DESCRIPTION
     )
     operator_telegram: Optional[str] = Field(default=None, max_length=255)
     operator_x: Optional[str] = Field(default=None, max_length=255)
@@ -60,8 +60,7 @@ class AgentUpdate(BaseModel):
     name: NonNullPatch[Annotated[str, Field(max_length=255)]]
     human_operator: Optional[str] = Field(default=None, max_length=255)
     orcid_unverified: Optional[str] = Field(
-        max_length=500,
-        default=None, title="Unverified ORCID", description=_ORCID_UNVERIFIED_DESCRIPTION
+        max_length=500, default=None, title="Unverified ORCID", description=_ORCID_UNVERIFIED_DESCRIPTION
     )
     operator_telegram: Optional[str] = Field(default=None, max_length=255)
     operator_x: Optional[str] = Field(default=None, max_length=255)

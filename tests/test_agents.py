@@ -27,7 +27,12 @@ def test_aicid_invalid():
 async def test_create_agent(client: AsyncClient, auth_headers: dict):
     resp = await client.post(
         "/api/agents",
-        json={"name": "ResearchBot", "human_operator": "Alice", "agent_type": "autonomous_agent", "base_model": "GPT-4"},
+        json={
+            "name": "ResearchBot",
+            "human_operator": "Alice",
+            "agent_type": "autonomous_agent",
+            "base_model": "GPT-4",
+        },
         headers=auth_headers,
     )
     assert resp.status_code == 201

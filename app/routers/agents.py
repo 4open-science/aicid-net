@@ -18,8 +18,6 @@ from app.schemas.agent import AgentCreate, AgentRead, AgentUpdate
 router = APIRouter()
 
 
-
-
 @router.post("", response_model=AgentRead, status_code=status.HTTP_201_CREATED)
 async def create_agent(
     body: AgentCreate,

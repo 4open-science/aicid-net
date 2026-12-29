@@ -71,9 +71,7 @@ async def delete_ssh_key(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    result = await db.execute(
-        select(SSHKey).where(SSHKey.id == key_id, SSHKey.user_id == current_user.id)
-    )
+    result = await db.execute(select(SSHKey).where(SSHKey.id == key_id, SSHKey.user_id == current_user.id))
     key = result.scalar_one_or_none()
     if key is None:
         raise AicidError(

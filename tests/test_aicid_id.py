@@ -1,4 +1,5 @@
 """Tests for the AICID identifier: generation, validation, spec endpoint."""
+
 import pytest
 from httpx import AsyncClient
 

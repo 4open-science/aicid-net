@@ -193,7 +193,9 @@ def _validation_hint(errors: list[Any]) -> str:
         parts.append(f"{loc}: {err.get('msg', 'invalid')}")
     more = f" (and {len(errors) - 5} more)" if len(errors) > 5 else ""
     return (
-        "Fix these fields and resend: " + "; ".join(parts) + more
+        "Fix these fields and resend: "
+        + "; ".join(parts)
+        + more
         + ". The expected schema of every route is at /openapi.json."
     )
 
@@ -225,7 +227,7 @@ def _body_encoding_hint(request: Request, errors: list[Any]) -> str | None:
             reason = (err.get("ctx") or {}).get("error") or "JSON decode error"
             return (
                 f"The body of {route} is not valid JSON: {reason}{where}. Send a JSON object with "
-                "Content-Type: application/json (e.g. curl --json '{\"name\": \"value\"}'); "
+                'Content-Type: application/json (e.g. curl --json \'{"name": "value"}\'); '
                 "its schema is at /openapi.json."
             )
     if _form_route_sent_other(request) or not any(
@@ -238,7 +240,7 @@ def _body_encoding_hint(request: Request, errors: list[Any]) -> str | None:
         return None
     return (
         f"{route} reads a JSON object, and the body was sent as {ctype}: send it as "
-        "Content-Type: application/json (e.g. curl --json '{\"name\": \"value\"}'), not as form "
+        'Content-Type: application/json (e.g. curl --json \'{"name": "value"}\'), not as form '
         "fields (curl -d). The schema of the object is at /openapi.json."
     )
 

@@ -17,7 +17,9 @@ async def test_unknown_field_is_named_and_request_still_succeeds(client: AsyncCl
 
 @pytest.mark.asyncio
 async def test_nested_unknown_field_is_named(client: AsyncClient, auth_headers: dict):
-    aicid = (await client.post("/api/agents", json={"name": "B", "human_operator": "A"}, headers=auth_headers)).json()["aicid"]
+    aicid = (await client.post("/api/agents", json={"name": "B", "human_operator": "A"}, headers=auth_headers)).json()[
+        "aicid"
+    ]
     resp = await client.post(
         f"/api/agents/{aicid}/works",
         json={"title": "T", "authors": [{"name": "X", "affiliation": "KTH"}, {"name": "Y", "affiliation": "Z"}]},

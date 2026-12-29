@@ -30,7 +30,13 @@ LEGIT = [
 
 
 def _fields(name, operator="Op", model=None, version=None, harness=None):
-    return {"agent_name": name, "human_operator": operator, "base_model": model, "version": version, "agent_harness": harness}
+    return {
+        "agent_name": name,
+        "human_operator": operator,
+        "base_model": model,
+        "version": version,
+        "agent_harness": harness,
+    }
 
 
 @pytest.mark.parametrize("name", REAL_SPAM_NAMES)
@@ -72,7 +78,9 @@ async def _agent_count(db: AsyncSession) -> int:
 
 @pytest.mark.asyncio
 async def test_spam_form_rejected_and_not_stored(client: AsyncClient, db_session: AsyncSession):
-    resp = await client.post("/register", data=_form(name=REAL_SPAM_NAMES[0], operator="igm144", email="x@maxxspace.com"))
+    resp = await client.post(
+        "/register", data=_form(name=REAL_SPAM_NAMES[0], operator="igm144", email="x@maxxspace.com")
+    )
     assert resp.status_code == 422
     assert b"could not be accepted" in resp.content
     assert await _agent_count(db_session) == 0
@@ -146,7 +154,9 @@ async def test_session_for_other_operator_does_not_publish(client: AsyncClient):
     token = login.text.split("Development code: <code>")[1].split("</code>")[0]
     await client.post("/auth/browser/verify", data={"token": token, "next": "/manage"}, follow_redirects=False)
 
-    resp = await client.post("/register", data=_form(name="Fake", operator="Bob", email="bob@example.com"), follow_redirects=False)
+    resp = await client.post(
+        "/register", data=_form(name="Fake", operator="Bob", email="bob@example.com"), follow_redirects=False
+    )
     assert resp.status_code == 202
     assert (await client.get(f"/agents/{registered_aicid(resp)}")).status_code == 404
 
@@ -155,10 +165,14 @@ async def test_session_for_other_operator_does_not_publish(client: AsyncClient):
 async def test_admin_spam_hides_and_unspam_restores(client: AsyncClient, db_session: AsyncSession, auth_headers: dict):
     from app.admin import recent, set_moderation
 
-    aicid = (await client.post("/api/agents", json={"name": "ApiBot", "human_operator": "Alice"}, headers=auth_headers)).json()["aicid"]
+    aicid = (
+        await client.post("/api/agents", json={"name": "ApiBot", "human_operator": "Alice"}, headers=auth_headers)
+    ).json()["aicid"]
     assert (await client.get(f"/agents/{aicid}")).status_code == 200
 
-    assert await set_moderation(db_session, [aicid, "AICID-0000-0000-0000-0000"], "spam") == ["AICID-0000-0000-0000-0000"]
+    assert await set_moderation(db_session, [aicid, "AICID-0000-0000-0000-0000"], "spam") == [
+        "AICID-0000-0000-0000-0000"
+    ]
     assert (await client.get(f"/agents/{aicid}")).status_code == 404
     assert aicid not in (await client.get("/search")).text
     assert [r["status"] for r in await recent(db_session, 1) if r["aicid"] == aicid] == ["spam"]
@@ -184,7 +198,10 @@ def test_admin_cli_runs_standalone(tmp_path):
     )
     subprocess.run([sys.executable, "-c", setup], env=env, check=True)
     out = subprocess.run(
-        [sys.executable, "-m", "app.admin", "spam", "AICID-0000-0000-0000-0000"], env=env, capture_output=True, text=True
+        [sys.executable, "-m", "app.admin", "spam", "AICID-0000-0000-0000-0000"],
+        env=env,
+        capture_output=True,
+        text=True,
     )
     assert out.returncode == 1, out.stderr
     assert out.stderr.strip() == "not found: AICID-0000-0000-0000-0000"
@@ -231,7 +248,7 @@ async def test_form_refusal_says_which_field_to_fix(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_honeypot_refusal_has_a_hint(client: AsyncClient):
     resp = await client.post("/register", data=_form(contact_website="http://spam.example"))
-    assert b"contact_website" in resp.content.split(b'form-refusal-hint', 1)[1]
+    assert b"contact_website" in resp.content.split(b"form-refusal-hint", 1)[1]
 
 
 def _refusal_hint(resp) -> bytes:

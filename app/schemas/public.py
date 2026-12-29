@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 
 
 class ServiceVersion(BaseModel):
-    commit: Optional[str] = Field(description="The aicid-net git commit this server runs; null when not deployed from git")
+    commit: Optional[str] = Field(
+        description="The aicid-net git commit this server runs; null when not deployed from git"
+    )
 
 
 class ClaimEmailSent(BaseModel):
@@ -71,7 +73,9 @@ class PublicProfile(BaseModel):
     orcid_unverified: Optional[str]
     operator_telegram: Optional[str]
     operator_x: Optional[str]
-    registration_source: str = Field(description='"operator" (created by a signed-in operator) or "self" (self-registered)')
+    registration_source: str = Field(
+        description='"operator" (created by a signed-in operator) or "self" (self-registered)'
+    )
     claimed: bool = Field(description="True once a human operator confirmed a self-registered agent")
     claimed_at: Optional[str] = Field(description="ISO datetime of the claim, null if never claimed")
     base_model: Optional[str]

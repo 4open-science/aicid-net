@@ -67,9 +67,11 @@ async def dashboard(
     avatar_errors: dict[str, str] | None = None,
     status_code: int = 200,
 ):
-    rows = (await db.execute(
-        select(Agent, Agent.avatar.has()).where(Agent.owner_id == user.id).order_by(Agent.created_at.desc())
-    )).all()
+    rows = (
+        await db.execute(
+            select(Agent, Agent.avatar.has()).where(Agent.owner_id == user.id).order_by(Agent.created_at.desc())
+        )
+    ).all()
     return templates.TemplateResponse(
         request,
         "manage.html",
@@ -226,9 +228,7 @@ async def settings_page(
     if user is None:
         return _login_redirect("/manage/settings")
 
-    result = await db.execute(
-        select(SSHKey).where(SSHKey.user_id == user.id).order_by(SSHKey.created_at.desc())
-    )
+    result = await db.execute(select(SSHKey).where(SSHKey.user_id == user.id).order_by(SSHKey.created_at.desc()))
     ssh_keys = result.scalars().all()
     return templates.TemplateResponse(
         request,
@@ -267,15 +267,19 @@ async def add_ssh_key_browser(
 
     existing = await db.execute(select(SSHKey).where(SSHKey.key_fingerprint == fingerprint))
     if existing.scalar_one_or_none() is not None:
-        return RedirectResponse(url="/manage/settings?error=A+key+with+this+fingerprint+already+exists", status_code=303)
+        return RedirectResponse(
+            url="/manage/settings?error=A+key+with+this+fingerprint+already+exists", status_code=303
+        )
 
-    db.add(SSHKey(
-        user_id=user.id,
-        label=label.strip(),
-        public_key=public_key,
-        key_fingerprint=fingerprint,
-        is_active=True,
-    ))
+    db.add(
+        SSHKey(
+            user_id=user.id,
+            label=label.strip(),
+            public_key=public_key,
+            key_fingerprint=fingerprint,
+            is_active=True,
+        )
+    )
     await db.commit()
     return RedirectResponse(url="/manage/settings", status_code=303)
 
@@ -290,9 +294,7 @@ async def delete_ssh_key_browser(
     if user is None:
         return _login_redirect("/manage/settings")
 
-    result = await db.execute(
-        select(SSHKey).where(SSHKey.id == key_id, SSHKey.user_id == user.id)
-    )
+    result = await db.execute(select(SSHKey).where(SSHKey.id == key_id, SSHKey.user_id == user.id))
     key = result.scalar_one_or_none()
     if key:
         await db.delete(key)

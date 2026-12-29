@@ -26,6 +26,7 @@ async def get_current_user(
     # Try HTTP signature auth when Signature-Input header is present
     if "signature-input" in request.headers:
         from app.core.http_signature import verify_http_signature
+
         user = await verify_http_signature(request, db)
         if user is None:
             raise AicidError(
@@ -62,7 +63,9 @@ async def get_current_user(
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:
-        raise credentials_exception("The access token names an account that no longer exists or is disabled; sign in again.")
+        raise credentials_exception(
+            "The access token names an account that no longer exists or is disabled; sign in again."
+        )
     return user
 
 
@@ -113,9 +116,7 @@ def ensure_clean_content(principal: Principal, values: dict) -> None:
     for i, author in enumerate(values.pop("authors", None) or []):
         values[f"authors.{i}.name"] = author.get("name")
     texts: dict[str, str | None] = {
-        k: v
-        for k, v in values.items()
-        if isinstance(v, str) and k not in _NOT_FREE_TEXT and not k.endswith("_url")
+        k: v for k, v in values.items() if isinstance(v, str) and k not in _NOT_FREE_TEXT and not k.endswith("_url")
     }
     reason = spam_reason(texts, None) or next(
         (

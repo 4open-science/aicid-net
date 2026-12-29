@@ -22,9 +22,7 @@ def create_access_token(
     expires_delta: Optional[timedelta] = None,
     auth_method: str = "password",
 ) -> str:
-    expire = datetime.now(timezone.utc) + (
-        expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    )
+    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
     return jwt.encode(
         {"sub": subject, "exp": expire, "type": "access", "auth_method": auth_method},
         settings.SECRET_KEY,
@@ -42,9 +40,7 @@ def create_refresh_token(subject: str) -> str:
 
 
 def create_browser_session_token(subject: str, expires_delta: Optional[timedelta] = None) -> str:
-    expire = datetime.now(timezone.utc) + (
-        expires_delta or timedelta(minutes=settings.BROWSER_SESSION_EXPIRE_MINUTES)
-    )
+    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=settings.BROWSER_SESSION_EXPIRE_MINUTES))
     return jwt.encode(
         {"sub": subject, "exp": expire, "type": "browser_session", "auth_method": "email"},
         settings.SECRET_KEY,

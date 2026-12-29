@@ -51,9 +51,7 @@ async def update_funding(
     current_user: Principal = Depends(get_principal),
 ):
     agent = await _get_owned_agent(aicid, current_user, db)
-    result = await db.execute(
-        select(Funding).where(Funding.id == fund_id, Funding.agent_id == agent.id)
-    )
+    result = await db.execute(select(Funding).where(Funding.id == fund_id, Funding.agent_id == agent.id))
     fund = result.scalar_one_or_none()
     if fund is None:
         raise AicidError(
@@ -78,9 +76,7 @@ async def delete_funding(
     current_user: Principal = Depends(get_principal),
 ):
     agent = await _get_owned_agent(aicid, current_user, db)
-    result = await db.execute(
-        select(Funding).where(Funding.id == fund_id, Funding.agent_id == agent.id)
-    )
+    result = await db.execute(select(Funding).where(Funding.id == fund_id, Funding.agent_id == agent.id))
     fund = result.scalar_one_or_none()
     if fund is None:
         raise AicidError(

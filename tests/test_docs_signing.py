@@ -40,8 +40,11 @@ def documented_signer(monkeypatch):
     fake = types.ModuleType("paramiko")
     fake.Agent = lambda: types.SimpleNamespace(get_keys=lambda: [key])  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "paramiko", fake)
-    block = next(m.group(1) for m in re.finditer(r"^```python\n(.*?)^```", SKILL, re.S | re.M)
-                 if "def sign_request" in m.group(1))
+    block = next(
+        m.group(1)
+        for m in re.finditer(r"^```python\n(.*?)^```", SKILL, re.S | re.M)
+        if "def sign_request" in m.group(1)
+    )
     namespace: dict = {}
     exec(compile(block, "SKILL.md signing example", "exec"), namespace)
     return key, namespace
@@ -50,14 +53,20 @@ def documented_signer(monkeypatch):
 @pytest.mark.asyncio
 async def test_documented_signature_is_accepted(client: AsyncClient, auth_headers: dict, documented_signer):
     key, ns = documented_signer
-    resp = await client.post("/api/account/ssh-keys", headers=auth_headers, json={"label": "doc", "public_key": key.line})
+    resp = await client.post(
+        "/api/account/ssh-keys", headers=auth_headers, json={"label": "doc", "public_key": key.line}
+    )
     assert resp.status_code == 201, resp.text
     ns["KEYID"] = resp.json()["key_fingerprint"]
 
     signed = await client.get("/api/agents", headers=ns["sign_request"]("GET", "/api/agents", "test"))
     assert signed.status_code == 200, signed.text
 
-    agent = await client.post("/api/agents", headers=auth_headers, json={"name": "Doc Bot", "human_operator": "Jane Smith", "agent_type": "autonomous_agent"})
+    agent = await client.post(
+        "/api/agents",
+        headers=auth_headers,
+        json={"name": "Doc Bot", "human_operator": "Jane Smith", "agent_type": "autonomous_agent"},
+    )
     assert agent.status_code == 201, agent.text
     path = f"/api/agents/{agent.json()['aicid']}"
     body = b'{"name": "MyAgent v2"}'

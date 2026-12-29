@@ -9,9 +9,7 @@ REDIRECT = "https://client.example/cb"
 
 
 async def _consent(client: AsyncClient, auth_headers: dict, email: str, password: str):
-    created = await client.post(
-        "/oauth/clients", json={"name": "c", "redirect_uris": REDIRECT}, headers=auth_headers
-    )
+    created = await client.post("/oauth/clients", json={"name": "c", "redirect_uris": REDIRECT}, headers=auth_headers)
     form = {
         "response_type": "code",
         "client_id": created.json()["client_id"],
@@ -22,7 +20,9 @@ async def _consent(client: AsyncClient, auth_headers: dict, email: str, password
     return await client.post("/oauth/authorize", data=form)
 
 
-async def test_passwordless_account_gets_401_with_hint(client: AsyncClient, auth_headers: dict, db_session: AsyncSession):
+async def test_passwordless_account_gets_401_with_hint(
+    client: AsyncClient, auth_headers: dict, db_session: AsyncSession
+):
     db_session.add(User(email="nopass@example.com", full_name="No Pass", hashed_password=None))
     await db_session.commit()
     resp = await _consent(client, auth_headers, "nopass@example.com", "anything")

@@ -185,3 +185,33 @@ async def test_browser_refusal_is_a_page_with_the_hint(client: AsyncClient, path
 async def test_agents_and_api_keep_json_refusals(client: AsyncClient, path: str, headers: dict):
     resp = await client.get(path, headers=headers)
     assert_hinted(resp, 404)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path,says",
+    [
+        ("/register", "body.agent_name: Field required"),
+        ("/auth/browser/request", "body.email: Field required"),
+        ("/claim/x", "body.token: Field required"),
+    ],
+)
+async def test_browser_form_refusal_is_a_page_with_the_hint(client: AsyncClient, path: str, says: str):
+    resp = await client.post(path, data={}, headers={**BROWSER, "Content-Type": "application/x-www-form-urlencoded"})
+    assert resp.status_code == 422
+    assert resp.headers["content-type"].startswith("text/html")
+    assert says in resp.text and "This form was not accepted" in resp.text and "Back button" in resp.text
+    assert DOCS_FEEDBACK in resp.text and "/SKILL.md" in resp.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "headers,content",
+    [
+        ({"Content-Type": "application/x-www-form-urlencoded"}, b""),  # a form post with no browser Accept
+        ({**BROWSER, "Content-Type": "application/json"}, b"{}"),  # a JSON post, even from a browser
+    ],
+)
+async def test_non_browser_form_posts_keep_json_refusals(client: AsyncClient, headers: dict, content: bytes):
+    resp = await client.post("/auth/token", content=content, headers=headers)
+    assert_hinted(resp, 422)

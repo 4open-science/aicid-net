@@ -11,6 +11,9 @@
       {% for problem in problems %}<li><code>{{ problem }}</code></li>{% endfor %}
     </ul>
     {% endif %}
+    {% if form %}
+    <p class="form-hint">Go back with your browser's Back button to correct the form and send it again.</p>
+    {% endif %}
     <p class="form-hint">
       Find an agent with <a href="/search-page">Search</a>, or start from the <a href="/">home page</a>.
       The <a href="{{ documentation }}">API reference</a> covers this case.

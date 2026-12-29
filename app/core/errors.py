@@ -110,9 +110,19 @@ def _fallback_hint(request: Request, status_code: int) -> tuple[str, str]:
     return (f"Retry the request; if {status_code} persists, report it with the request you sent.", TOP)
 
 
+_FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
+
+
+def _is_form_post(request: Request) -> bool:
+    ctype = request.headers.get("content-type", "").lower()
+    return request.method == "POST" and ctype.startswith(_FORM_TYPES)
+
+
 def _wants_html(request: Request) -> bool:
-    """A browser navigating to a page: Accept names text/html before any application/json."""
-    if request.method not in ("GET", "HEAD") or request.url.path.startswith("/api/"):
+    """A browser navigating to a page or submitting a form: Accept names text/html before any application/json."""
+    if request.url.path.startswith("/api/"):
+        return False
+    if request.method not in ("GET", "HEAD") and not _is_form_post(request):
         return False
     accept = request.headers.get("accept", "").lower()
     html = accept.find("text/html")
@@ -136,11 +146,18 @@ def _error_response(
         if isinstance(detail, list)
         else []
     )
-    title = detail if isinstance(detail, str) else _TITLES.get(status_code, "Something went wrong")
+    form = _is_form_post(request)
+    title = (
+        detail
+        if isinstance(detail, str)
+        else "This form was not accepted"
+        if form and status_code == 422
+        else _TITLES.get(status_code, "Something went wrong")
+    )
     return templates.TemplateResponse(
         request,
         "error.html",
-        {**body, "status_code": status_code, "title": title, "problems": problems},
+        {**body, "status_code": status_code, "title": title, "problems": problems, "form": form},
         status_code=status_code,
         headers=headers,
     )

@@ -8,6 +8,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.core import errors
+from app.main import app
 
 ROOT = Path(__file__).resolve().parent.parent
 KEYS = {"detail", "hint", "documentation", "feedback"}
@@ -228,3 +229,24 @@ async def test_browser_form_refusal_is_a_page_with_the_hint(client: AsyncClient,
 async def test_non_browser_form_posts_keep_json_refusals(client: AsyncClient, headers: dict, content: bytes):
     resp = await client.post("/auth/token", content=content, headers=headers)
     assert_hinted(resp, 422)
+
+
+async def test_every_refusal_status_is_declared_in_openapi(client: AsyncClient):
+    """A refusal the spec does not declare is one a generated client, or an agent, does not expect."""
+    spec = app.openapi()
+    undeclared = []
+    for template, ops in spec["paths"].items():
+        if not re.search(r"^/(api|auth)/|^/oauth/(clients|token)$|^/search$|^/agents/.*/json$", template):
+            continue
+        path = re.sub(r"\{[^}]+\}", "x", template)
+        for method, op in ops.items():
+            if method != "get" and "requestBody" not in op and path == template:
+                continue  # nothing would stop the handler
+            body = {"content": b'"x"', "headers": {"Content-Type": "application/json"}} if "requestBody" in op else {}
+            r = await client.request(method.upper(), path, **body)
+            if r.status_code >= 400 and str(r.status_code) not in op["responses"]:
+                undeclared.append(f"{method.upper()} {template} {r.status_code}")
+    assert undeclared == []
+    assert spec["paths"]["/api/agents"]["get"]["responses"]["401"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ErrorBody"
+    }

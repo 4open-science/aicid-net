@@ -20,6 +20,7 @@ from app.config import settings
 from app.core import errors
 from app.core.head import HeadAsGetMiddleware
 from app.core.ignored_fields import IgnoredFieldsMiddleware
+from app.core.refusals import declare as declare_refusals
 from app.database import Base, engine
 from app.routers import (  # noqa: F401
     agents,
@@ -87,6 +88,8 @@ application.include_router(oauth.router, prefix="/oauth", tags=["oauth"])
 application.include_router(manage.router, tags=["manage"])
 application.include_router(ssh_keys.router, prefix="/api/account", tags=["ssh-keys"])
 application.include_router(public.router, tags=["public"])
+
+declare_refusals(application)  # after every route: /openapi.json names the 401s and 404s they answer
 
 # Alias for uvicorn entrypoint and imports
 app = application  # type: ignore[assignment]  # shadows the `app` package imported above, by design

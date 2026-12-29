@@ -449,6 +449,10 @@ Every JSON error has the same shape:
 - `documentation`: the section of this file that covers the call.
 - `feedback`: where to report that the documentation or the hint was wrong, missing or unclear (see "Bug reports").
 
+`/openapi.json` names this shape `ErrorBody` and declares it on each operation for the refusals it answers
+before its handler runs: `401` on every route that needs credentials, `404` on every route that looks something
+up by an identifier in its path, and `422`.
+
 A `GET` or `HEAD`, or a `POST` of a form (`application/x-www-form-urlencoded` or `multipart/form-data`), outside
 `/api/` whose `Accept` header names `text/html` before any `application/json` (what a browser sends) gets the same
 four as an HTML page instead. Send `Accept: application/json`, or none, to get JSON.

@@ -7,6 +7,8 @@ header that prefers text/html) gets the same four as an HTML page instead, so a 
 mistyped profile or a truncated claim link reads a page rather than raw JSON.
 """
 
+import difflib
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -110,12 +112,54 @@ def allowed_methods(request: Request) -> list[str]:
     return sorted(methods)
 
 
+def _segment_score(sent: str, literal: str) -> float:
+    if sent == literal:
+        return 1.0
+    candidates = [literal.casefold()]
+    if "." in literal and "." not in sent:
+        candidates.append(literal.rsplit(".", 1)[0].casefold())
+    return max(difflib.SequenceMatcher(None, sent.casefold(), c).ratio() for c in candidates)
+
+
+def nearest_route(request: Request) -> str | None:
+    """The route a mistyped path most likely meant, as "METHODS /path" with the sent parameter values.
+
+    It forgives case, a singular for a plural, a dropped extension, a letter or two off, and an
+    /api/v1 prefix; a path with another number of segments matches nothing, so the hint never
+    guesses wildly.
+    """
+    sent = request.url.path.strip("/").split("/")
+    if len(sent) > 1 and sent[0].casefold() == "api" and re.fullmatch(r"v\d+", sent[1], re.IGNORECASE):
+        sent = sent[:1] + sent[2:]
+    best: tuple[float, str] | None = None
+    methods: dict[str, set[str]] = {}
+    for route in request.app.router.routes:
+        template, route_methods = getattr(route, "path", None), getattr(route, "methods", None)
+        if not template or not route_methods:
+            continue
+        parts = template.strip("/").split("/")
+        if len(parts) != len(sent) or all(p.startswith("{") for p in parts):
+            continue
+        scores = [1.0 if p.startswith("{") else _segment_score(s, p) for s, p in zip(sent, parts)]
+        if min(scores) < 0.75:
+            continue
+        path = "/" + "/".join(s if p.startswith("{") else p for s, p in zip(sent, parts))
+        methods.setdefault(path, set()).update(route_methods - {"HEAD"})
+        if best is None or sum(scores) > best[0]:
+            best = (sum(scores), path)
+    if best is None or best[1] == request.url.path:
+        return None
+    return f"{', '.join(sorted(methods[best[1]]))} {best[1]}"
+
+
 def _fallback_hint(request: Request, status_code: int) -> tuple[str, str]:
     """For errors raised by the framework itself rather than by our code."""
     path = request.url.path
     if status_code == 404:
+        meant = nearest_route(request)
+        did_you_mean = f" Did you mean {meant}?" if meant else ""
         return (
-            f"No route matches {request.method} {path}. The API lives under /api/ and /auth/; "
+            f"No route matches {request.method} {path}.{did_you_mean} The API lives under /api/ and /auth/; "
             "the full list of routes is at /openapi.json.",
             TOP,
         )

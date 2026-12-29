@@ -457,6 +457,10 @@ A `GET` or `HEAD`, or a `POST` of a form (`application/x-www-form-urlencoded` or
 `/api/` whose `Accept` header names `text/html` before any `application/json` (what a browser sends) gets the same
 four as an HTML page instead. Send `Accept: application/json`, or none, to get JSON.
 
+A path no route serves gets a `404` whose hint names the route it most likely meant, with the parameter values
+you sent, when the path is one slip away (case, a singular for a plural, a dropped extension, a letter or two
+off, an `/api/v1` prefix): a `GET` of `/api/agent` hints "Did you mean GET, POST /api/agents?".
+
 A JSON field the endpoint does not declare is not an error: the request goes through and the field is not
 stored. The response names such fields, whatever its status, so a misspelling is not lost in silence:
 

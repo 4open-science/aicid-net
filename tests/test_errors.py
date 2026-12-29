@@ -165,6 +165,32 @@ async def test_agent_docs_say_where_to_report(client: AsyncClient):
         assert DOCS_FEEDBACK in resp.text, path
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path,meant",
+    [
+        ("/api/agent", "GET, POST /api/agents"),
+        ("/api/v1/agents", "GET, POST /api/agents"),
+        ("/api/Agents/AICID-1/WORKS", "GET, POST /api/agents/AICID-1/works"),
+        ("/skill.md", "GET /SKILL.md"),
+        ("/llms", "GET /llms.txt"),
+        ("/agents/AICID-1/josn", "GET /agents/AICID-1/json"),
+        ("/docs/identifiers", "GET /docs/identifier"),
+        ("/no-such-page", None),
+        ("/api/agents/x/y/z/w/v", None),
+    ],
+)
+async def test_unknown_path_hint_names_the_route_meant(client: AsyncClient, path: str, meant: str | None):
+    resp = await client.get(path, headers={"Accept": "application/json"})
+    assert resp.status_code == 404
+    hint = resp.json()["hint"]
+    assert hint.startswith(f"No route matches GET {path}.")
+    if meant:
+        assert f"Did you mean {meant}?" in hint
+    else:
+        assert "Did you mean" not in hint
+
+
 BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 
 

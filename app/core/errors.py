@@ -2,9 +2,12 @@
 
 Every error body keeps FastAPI's `detail` and adds `hint` (what to change in this very request),
 `documentation` (the SKILL.md section that covers it) and `feedback` (where to report a problem
-with the documentation itself).
+with the documentation itself). A browser page request (GET or HEAD outside /api/, with an Accept
+header that prefers text/html) gets the same four as an HTML page instead, so a human who follows a
+mistyped profile or a truncated claim link reads a page rather than raw JSON.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -107,6 +110,42 @@ def _fallback_hint(request: Request, status_code: int) -> tuple[str, str]:
     return (f"Retry the request; if {status_code} persists, report it with the request you sent.", TOP)
 
 
+def _wants_html(request: Request) -> bool:
+    """A browser navigating to a page: Accept names text/html before any application/json."""
+    if request.method not in ("GET", "HEAD") or request.url.path.startswith("/api/"):
+        return False
+    accept = request.headers.get("accept", "").lower()
+    html = accept.find("text/html")
+    json_ = accept.find("application/json")
+    return html != -1 and (json_ == -1 or html < json_)
+
+
+_TITLES = {401: "Sign-in needed", 403: "Not allowed", 404: "Page not found", 422: "This link is not valid"}
+
+
+def _error_response(
+    request: Request, body: dict[str, Any], status_code: int, headers: Mapping[str, str] | None = None
+) -> Response:
+    if not _wants_html(request):
+        return JSONResponse(body, status_code=status_code, headers=headers)
+    from app.templating import templates
+
+    detail = body["detail"]
+    problems = (
+        [f"{'.'.join(str(p) for p in e.get('loc', ()))}: {e.get('msg', 'invalid')}" for e in detail]
+        if isinstance(detail, list)
+        else []
+    )
+    title = detail if isinstance(detail, str) else _TITLES.get(status_code, "Something went wrong")
+    return templates.TemplateResponse(
+        request,
+        "error.html",
+        {**body, "status_code": status_code, "title": title, "problems": problems},
+        status_code=status_code,
+        headers=headers,
+    )
+
+
 def _bare_aicid_redirect(request: Request, status_code: int) -> RedirectResponse | None:
     """https://aicid.net/<aicid> resolves to the profile (docs/identifier.md)."""
     from app.core.aicid_id import parse_aicid
@@ -127,7 +166,7 @@ async def _http_error(request: Request, exc: Exception) -> Response:
         if redirect is not None:
             return redirect
         hint, section = _fallback_hint(request, exc.status_code)
-    return JSONResponse(_body(exc.detail, hint, section), status_code=exc.status_code, headers=exc.headers)
+    return _error_response(request, _body(exc.detail, hint, section), exc.status_code, exc.headers)
 
 
 def _validation_hint(errors: list[Any]) -> str:
@@ -142,7 +181,7 @@ def _validation_hint(errors: list[Any]) -> str:
     )
 
 
-async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
+async def _validation_error(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, RequestValidationError)
     from fastapi.encoders import jsonable_encoder
 
@@ -156,7 +195,7 @@ async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
             f"{request.method} {request.url.path} reads form fields, not a JSON body: send them as "
             "Content-Type: application/x-www-form-urlencoded (e.g. curl -d name=value). " + hint
         )
-    return JSONResponse(_body(errors, hint, TOP), status_code=422)
+    return _error_response(request, _body(errors, hint, TOP), 422)
 
 
 def _body_encoding_hint(request: Request, errors: list[Any]) -> str | None:

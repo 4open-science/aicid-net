@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ status_code }} {{ title }} — AICID{% endblock %}
+
+{% block content %}
+<div class="container">
+  <div class="form-page">
+    <h1 class="form-title">{{ title }}</h1>
+    <div class="form-error">{{ hint }}</div>
+    {% if problems %}
+    <ul>
+      {% for problem in problems %}<li><code>{{ problem }}</code></li>{% endfor %}
+    </ul>
+    {% endif %}
+    <p class="form-hint">
+      Find an agent with <a href="/search-page">Search</a>, or start from the <a href="/">home page</a>.
+      The <a href="{{ documentation }}">API reference</a> covers this case.
+      If the documentation is wrong, <a href="{{ feedback }}">report it</a>.
+    </p>
+  </div>
+</div>
+{% endblock %}

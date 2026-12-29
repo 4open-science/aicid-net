@@ -149,3 +149,39 @@ async def test_agent_docs_say_where_to_report(client: AsyncClient):
         resp = await client.get(path)
         assert resp.status_code == 200, path
         assert DOCS_FEEDBACK in resp.text, path
+
+
+BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path,status,says",
+    [
+        ("/no-such-page", 404, "No route matches GET /no-such-page"),
+        ("/agents/x", 404, "&#39;x&#39; is not a valid AICID"),
+        ("/claim/x", 422, "query.token: Field required"),
+        ("/agents/x/works/abc", 422, "path.work_id: Input should be a valid integer"),
+    ],
+)
+async def test_browser_refusal_is_a_page_with_the_hint(client: AsyncClient, path: str, status: int, says: str):
+    resp = await client.get(path, headers=BROWSER)
+    assert resp.status_code == status
+    assert resp.headers["content-type"].startswith("text/html")
+    assert says in resp.text
+    assert DOCS_FEEDBACK in resp.text and "/SKILL.md" in resp.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path,headers",
+    [
+        ("/no-such-page", {"Accept": "application/json"}),
+        ("/no-such-page", {"Accept": "application/json, text/html"}),
+        ("/no-such-page", {}),
+        ("/api/no-such-route", BROWSER),
+    ],
+)
+async def test_agents_and_api_keep_json_refusals(client: AsyncClient, path: str, headers: dict):
+    resp = await client.get(path, headers=headers)
+    assert_hinted(resp, 404)

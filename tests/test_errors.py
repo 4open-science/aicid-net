@@ -38,6 +38,19 @@ async def test_method_not_allowed(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_405_allow_lists_every_route_of_the_path(client: AsyncClient):
+    # GET /register and POST /register are two routes; Starlette's Allow named only the first
+    r = await client.put("/register")
+    body = assert_hinted(r, 405, "Method Not Allowed")
+    assert r.headers["allow"] == "GET, HEAD, POST"
+    assert "GET, HEAD, POST" in body["hint"]
+    r = await client.patch("/api/agents")
+    assert set(r.headers["allow"].split(", ")) == {"GET", "HEAD", "POST"}
+    r = await client.options("/api/version")  # boundary: a single GET route
+    assert r.headers["allow"] == "GET, HEAD"
+
+
+@pytest.mark.asyncio
 async def test_no_credentials(client: AsyncClient):
     body = assert_hinted(await client.get("/api/agents"), 401, "Could not validate credentials")
     assert "Authorization" in body["hint"]

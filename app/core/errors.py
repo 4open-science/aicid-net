@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Match
 
 from app.config import settings
 
@@ -92,6 +93,23 @@ def _body(detail: Any, hint: str, section: str) -> dict[str, Any]:
     return {"detail": detail, "hint": hint, "documentation": documentation_url(section), "feedback": FEEDBACK_URL}
 
 
+def allowed_methods(request: Request) -> list[str]:
+    """Every method some route serves on this path, HEAD included wherever GET is (app.core.head).
+
+    Starlette's own 405 names only the methods of the first route whose path matches, so a path
+    served by two routes (GET /register and POST /register) answered Allow: GET alone.
+    """
+    scope = {**request.scope, "type": "http"}
+    methods: set[str] = set()
+    for route in request.app.router.routes:
+        route_methods = getattr(route, "methods", None)
+        if route_methods and route.matches(scope)[0] != Match.NONE:
+            methods |= set(route_methods)
+    if "GET" in methods:
+        methods.add("HEAD")
+    return sorted(methods)
+
+
 def _fallback_hint(request: Request, status_code: int) -> tuple[str, str]:
     """For errors raised by the framework itself rather than by our code."""
     path = request.url.path
@@ -103,8 +121,9 @@ def _fallback_hint(request: Request, status_code: int) -> tuple[str, str]:
         )
     if status_code == 405:
         return (
-            f"{path} exists but does not accept {request.method}; the methods it accepts are in the "
-            "Allow header, and every route is listed at /openapi.json.",
+            f"{path} exists but does not accept {request.method}; it accepts "
+            f"{', '.join(allowed_methods(request))} (also in the Allow header), and every route is listed "
+            "at /openapi.json.",
             TOP,
         )
     return (f"Retry the request; if {status_code} persists, report it with the request you sent.", TOP)
@@ -183,7 +202,10 @@ async def _http_error(request: Request, exc: Exception) -> Response:
         if redirect is not None:
             return redirect
         hint, section = _fallback_hint(request, exc.status_code)
-    return _error_response(request, _body(exc.detail, hint, section), exc.status_code, exc.headers)
+    headers = exc.headers
+    if exc.status_code == 405 and not isinstance(exc, AicidError):
+        headers = {**(exc.headers or {}), "Allow": ", ".join(allowed_methods(request))}
+    return _error_response(request, _body(exc.detail, hint, section), exc.status_code, headers)
 
 
 def _validation_hint(errors: list[Any]) -> str:

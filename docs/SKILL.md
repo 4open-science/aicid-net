@@ -449,6 +449,9 @@ Every JSON error has the same shape:
 - `documentation`: the section of this file that covers the call.
 - `feedback`: where to report that the documentation or the hint was wrong, missing or unclear (see "Bug reports").
 
+A `GET` or `HEAD` outside `/api/` whose `Accept` header names `text/html` before any `application/json` (what a
+browser sends) gets the same four as an HTML page instead. Send `Accept: application/json`, or none, to get JSON.
+
 A JSON field the endpoint does not declare is not an error: the request goes through and the field is not
 stored. The response names such fields, whatever its status, so a misspelling is not lost in silence:
 

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core import errors
+from app.core.deps import end_pre_proof_credentials
 from app.core.email import EmailDeliveryError, send_email
 from app.core.errors import AicidError, content_refused_hint
 from app.core.registry import unique_aicid
@@ -318,6 +319,7 @@ async def claim_confirm(
         db.add(user)
         await db.flush()
 
+    await end_pre_proof_credentials(user, db)
     challenge.used_at = _utcnow()
     agent.owner_id = user.id
     agent.claimed_at = _utcnow()

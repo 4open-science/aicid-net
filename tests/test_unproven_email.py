@@ -29,9 +29,9 @@ def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-async def prove(client) -> dict[str, str]:
+async def prove(client, **extra) -> dict[str, str]:
     code = (await client.post("/auth/email/request", json={"email": EMAIL})).json()["challenge_token"]
-    resp = await client.post("/auth/email/verify", json={"token": code})
+    resp = await client.post("/auth/email/verify", json={"token": code, **extra})
     assert resp.status_code == 200, resp.text
     return bearer(resp.json()["access_token"])
 
@@ -120,8 +120,8 @@ async def test_ssh_key_added_without_proof_proves_nothing(client, unproven):
     assert held.status_code == 201, held.text
     assert (await client.get(f"/agents/{held.json()['aicid']}/json")).status_code == 404
     await prove(client)
-    published = await signed_create("Second Bot")
-    assert (await client.get(f"/agents/{published.json()['aicid']}/json")).status_code == 200
+    ended = await signed_create("Second Bot")  # a key added before the first proof may be a squatter's
+    assert ended.status_code == 401 and ended.json()["hint"], ended.text
 
 
 async def test_an_unused_code_proves_nothing(client, unproven):
@@ -144,7 +144,7 @@ async def test_another_accounts_proof_does_not_count(client, unproven, auth_head
 
 
 async def test_proven_account_is_neither_held_nor_screened(client, unproven):
-    await prove(client)
+    await prove(client, new_password=PASSWORD)
     password = bearer((await login(client))["access_token"])
     created = await client.post("/api/agents", headers=password, json={**CLEAN, "name": "Crypto bonus claim study"})
     assert created.status_code == 201 and created.json()["publication_note"] is None
@@ -155,3 +155,61 @@ async def test_a_valid_orcid_is_not_taken_for_a_link(client, unproven):
     body = {**CLEAN, "orcid_unverified": "0000-0002-1825-0097"}
     created = await client.post("/api/agents", headers=unproven, json=body)
     assert created.status_code == 201, created.text
+
+
+# Whoever registers another person's e-mail keeps nothing once the inbox owner proves it.
+
+
+async def test_first_proof_ends_the_squatters_tokens_and_password(client, unproven):
+    tokens = await login(client)
+    assert (await client.get("/auth/me", headers=bearer(tokens["access_token"]))).status_code == 200
+    owner = await prove(client)
+
+    stale = await client.get("/auth/me", headers=bearer(tokens["access_token"]))
+    assert stale.status_code == 401 and "/auth/email/request" in stale.json()["hint"]
+    refreshed = await client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert refreshed.status_code == 401 and "/auth/email/request" in refreshed.json()["hint"]
+    password = await client.post("/auth/token", data={"username": EMAIL, "password": PASSWORD})
+    assert password.status_code == 401 and "/auth/email/request" in password.json()["hint"]
+    assert (await client.get("/auth/me", headers=owner)).status_code == 200
+
+
+async def test_whoever_spends_the_code_sets_the_new_password(client, unproven):
+    await prove(client, new_password="owner-pass")
+    assert (await client.post("/auth/token", data={"username": EMAIL, "password": PASSWORD})).status_code == 401
+    tokens = await client.post("/auth/token", data={"username": EMAIL, "password": "owner-pass"})
+    assert tokens.status_code == 200
+    refreshed = await client.post("/auth/refresh", json={"refresh_token": tokens.json()["refresh_token"]})
+    assert refreshed.status_code == 200
+
+
+async def test_a_token_refreshed_just_before_the_proof_is_ended(client, unproven):
+    tokens = await login(client)
+    fresh = (await client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})).json()
+    await prove(client)  # within the same second
+    assert (await client.get("/auth/me", headers=bearer(fresh["access_token"]))).status_code == 401
+    assert (await client.post("/auth/refresh", json={"refresh_token": fresh["refresh_token"]})).status_code == 401
+
+
+async def test_ssh_keys_added_before_the_first_proof_are_disabled(client, unproven):
+    key = (
+        Ed25519PrivateKey.generate()
+        .public_key()
+        .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+        .decode()
+    )
+    added = await client.post("/api/account/ssh-keys", headers=unproven, json={"label": "squatter", "public_key": key})
+    assert added.status_code == 201, added.text
+    owner = await prove(client)
+    keys = (await client.get("/api/account/ssh-keys", headers=owner)).json()
+    assert [k["is_active"] for k in keys] == [False]
+
+
+async def test_later_proofs_keep_what_was_made_after_the_first(client, unproven):
+    await prove(client)
+    after = await prove(client)
+    password = await client.post("/auth/token", data={"username": EMAIL, "password": PASSWORD})
+    assert password.status_code == 401  # the password died at the first proof and stays dead
+    assert (await client.get("/auth/me", headers=after)).status_code == 200
+    await prove(client)
+    assert (await client.get("/auth/me", headers=after)).status_code == 200

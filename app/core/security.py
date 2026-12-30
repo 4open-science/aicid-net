@@ -22,18 +22,20 @@ def create_access_token(
     expires_delta: Optional[timedelta] = None,
     auth_method: str = "password",
 ) -> str:
-    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+    now = datetime.now(timezone.utc)
+    expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
     return jwt.encode(
-        {"sub": subject, "exp": expire, "type": "access", "auth_method": auth_method},
+        {"sub": subject, "exp": expire, "iat": now.timestamp(), "type": "access", "auth_method": auth_method},
         settings.SECRET_KEY,
         algorithm=settings.ALGORITHM,
     )
 
 
 def create_refresh_token(subject: str) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
     return jwt.encode(
-        {"sub": subject, "exp": expire, "type": "refresh"},
+        {"sub": subject, "exp": expire, "iat": now.timestamp(), "type": "refresh"},
         settings.SECRET_KEY,
         algorithm=settings.ALGORITHM,
     )
@@ -57,6 +59,14 @@ def decode_token(token: str, expected_type: str | None = None) -> Optional[str]:
         return payload.get("sub")
     except JWTError:
         return None
+
+
+def issued_before(token: str, moment: datetime) -> bool:
+    """Whether TOKEN (already decoded as valid) was issued before MOMENT; a token without `iat` predates them all."""
+    # sub-second iat (RFC 7519 NumericDate allows it): a whole second would let a token refreshed in the same
+    # second as the proof outlive it
+    iat = jwt.get_unverified_claims(token).get("iat")
+    return isinstance(iat, bool) or not isinstance(iat, int | float) or iat < moment.timestamp()
 
 
 def generate_opaque_token() -> str:

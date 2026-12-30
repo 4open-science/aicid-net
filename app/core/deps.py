@@ -1,17 +1,19 @@
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from fastapi import Depends, Request, status
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import errors
 from app.core.errors import AicidError, agent_not_found, content_refused_hint, not_your_agent
-from app.core.security import decode_token, hash_opaque_token
+from app.core.security import decode_token, hash_opaque_token, issued_before
 from app.core.spam import spam_reason, url_reason
 from app.database import get_db
 from app.models.agent import Agent
 from app.models.auth_challenge import AuthChallenge
+from app.models.ssh_key import SSHKey
 from app.models.user import User
 
 # auto_error=False so that missing Bearer tokens don't immediately 401;
@@ -67,7 +69,47 @@ async def get_current_user(
         raise credentials_exception(
             "The access token names an account that no longer exists or is disabled; sign in again."
         )
+    await ensure_issued_after_proof(token, user.email, db)
     return user
+
+
+PRE_PROOF_HINT = (
+    "This token was issued before the owner of this e-mail proved it with a one-time code, and that proof ends "
+    "every token, password and SSH key made before it: request a code with POST /auth/email/request, then "
+    "POST /auth/email/verify returns a new access token."
+)
+
+
+async def email_proven_at(email: str, db: AsyncSession) -> datetime | None:
+    """When a one-time code mailed to EMAIL was first used, or None if never."""
+    first = await db.scalar(select(func.min(AuthChallenge.used_at)).where(AuthChallenge.email == email))
+    return first.replace(tzinfo=UTC) if first is not None and first.tzinfo is None else first
+
+
+async def ensure_issued_after_proof(token: str, email: str, db: AsyncSession) -> None:
+    """Refuse a JWT minted before the e-mail's first proof: it may belong to whoever registered the address."""
+    proven_at = await email_proven_at(email, db)
+    if proven_at is not None and issued_before(token, proven_at):
+        raise AicidError(
+            status.HTTP_401_UNAUTHORIZED,
+            "Could not validate credentials",
+            hint=PRE_PROOF_HINT,
+            section=errors.EMAIL_AUTH,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+async def end_pre_proof_credentials(user: User, db: AsyncSession) -> None:
+    """Call before marking a code for USER's e-mail used: on the first proof, drop the password and SSH keys.
+
+    POST /auth/register takes any address, so what was made before the inbox owner first spent a code may be a
+    squatter's; tokens of that time are refused by ensure_issued_after_proof. An honest owner who set a password
+    before proving the address loses it too: in the database the two cases look the same.
+    """
+    if await email_proven_at(user.email, db) is not None:
+        return
+    user.hashed_password = None
+    await db.execute(update(SSHKey).where(SSHKey.user_id == user.id).values(is_active=False))
 
 
 @dataclass

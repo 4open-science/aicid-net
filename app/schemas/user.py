@@ -49,6 +49,11 @@ class EmailLoginRequestResponse(BaseModel):
 
 class EmailLoginVerify(BaseModel):
     token: str
+    new_password: str | None = Field(
+        None,
+        min_length=1,
+        description="Sets the account's password (for POST /auth/token); the old one, if any, no longer works.",
+    )
 
 
 class PasswordlessToken(BaseModel):

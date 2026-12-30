@@ -55,7 +55,7 @@ async def auth_headers(client: AsyncClient):
     token = request_resp.json()["challenge_token"]
     verify_resp = await client.post(
         "/auth/email/verify",
-        json={"token": token},
+        json={"token": token, "new_password": "secret123"},
     )
     token = verify_resp.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}

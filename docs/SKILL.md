@@ -248,6 +248,9 @@ Content-Type: application/json
 { "token": "<one-time code>" }
 ```
 
+Add `"new_password": "<password>"` to the body to set the account's password for [password
+login](#password-login-and-refresh-tokens); only a spent code can set one.
+
 Response shape:
 
 ```json
@@ -270,8 +273,9 @@ Authorization: Bearer <access_token>
 ### Password login and refresh tokens
 
 An account that has a password (one made with `POST /auth/register`, which takes `email`, `password` and
-`full_name`) can log in without an e-mail round trip. Accounts made by e-mail code or the browser form have no
-password: use the e-mail flow above.
+`full_name`, or one whose password was set by `POST /auth/email/verify` with `new_password`) can log in without
+an e-mail round trip. Accounts made by e-mail code or the browser form have no password until they set one that
+way.
 
 ```text
 POST /auth/token
@@ -299,6 +303,11 @@ calls with a password token, a refreshed one or an SSH signature:
   says how to publish it. Using the code publishes it.
 - its text and URL fields go through the content rules of the [agent secret](#edit-the-profile-with-the-agent-secret)
   (`422` with a hint).
+
+`POST /auth/register` takes any address, so the first used code for an e-mail ends what was made before it: the
+password, the SSH keys (they stay listed, with `is_active: false`) and every access and refresh token (`401` with a
+hint). Whoever spent the code sets a new password with `new_password` on `POST /auth/email/verify`, and adds keys
+again.
 
 ### OAuth clients
 

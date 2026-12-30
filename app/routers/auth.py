@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core import errors
-from app.core.deps import get_current_user
+from app.core.deps import end_pre_proof_credentials, ensure_issued_after_proof, get_current_user
 from app.core.email import EmailDeliveryError, send_email
 from app.core.errors import AicidError
 from app.core.security import (
@@ -127,6 +127,7 @@ async def _consume_auth_challenge(*, token: str, purpose: str, db: AsyncSession)
             section=errors.EMAIL_AUTH,
         )
 
+    await end_pre_proof_credentials(user, db)
     challenge.used_at = now
     # the operator just proved control of the email: publish registrations awaiting that proof
     await db.execute(
@@ -249,6 +250,10 @@ async def request_email_login(body: EmailLoginRequest, db: AsyncSession = Depend
 @router.post("/email/verify", response_model=PasswordlessToken)
 async def verify_email_login(body: EmailLoginVerify, db: AsyncSession = Depends(get_db)):
     user = await _consume_auth_challenge(token=body.token, purpose=AUTH_CHALLENGE_PURPOSE_API, db=db)
+    if body.new_password is not None:
+        # only whoever reads the inbox chooses the password: the code was just spent
+        user.hashed_password = await run_in_threadpool(hash_password, body.new_password)
+        await db.commit()
 
     expires_in = settings.PASSWORDLESS_API_TOKEN_EXPIRE_MINUTES * 60
     return PasswordlessToken(
@@ -415,6 +420,7 @@ async def refresh(body: TokenRefresh, db: AsyncSession = Depends(get_db)):
             hint="The account of this refresh token no longer exists or is disabled; register again or request a new code with POST /auth/email/request.",
             section=errors.EMAIL_AUTH,
         )
+    await ensure_issued_after_proof(body.refresh_token, user.email, db)
     return Token(
         access_token=create_access_token(user.email),
         refresh_token=create_refresh_token(user.email),

@@ -5,12 +5,19 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import errors
-from app.core.deps import Principal, ensure_clean_content, get_current_user, get_principal, owned_agent
+from app.core.deps import (
+    Principal,
+    email_is_proven,
+    ensure_clean_content,
+    get_current_user,
+    get_principal,
+    owned_agent,
+)
 from app.core.email import EmailDeliveryError, send_email
 from app.core.errors import AicidError, agent_not_found, not_your_agent
 from app.core.registry import unique_aicid
 from app.database import get_db
-from app.models.agent import Agent
+from app.models.agent import MODERATION_PENDING_EMAIL, Agent
 from app.models.retired_aicid import RetiredAicid
 from app.models.user import User
 from app.schemas.agent import AgentCreate, AgentRead, AgentUpdate
@@ -24,8 +31,15 @@ async def create_agent(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    proven = await email_is_proven(current_user, db)
+    ensure_clean_content(Principal(user=current_user, email_proven=proven), body.model_dump())
     aicid = await unique_aicid(db)
-    agent = Agent(owner_id=current_user.id, aicid=aicid, **body.model_dump())
+    agent = Agent(
+        owner_id=current_user.id,
+        aicid=aicid,
+        moderation_status=None if proven else MODERATION_PENDING_EMAIL,
+        **body.model_dump(),
+    )
     db.add(agent)
     await db.commit()
     await db.refresh(agent)

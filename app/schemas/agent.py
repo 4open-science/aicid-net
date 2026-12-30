@@ -115,6 +115,9 @@ class AgentRead(BaseModel):
     operator_x: Optional[str] = None
     registration_source: str = "operator"
     claimed_at: Optional[datetime] = None
+    publication_note: Optional[str] = Field(
+        default=None, description="Why the profile is not public yet and how to publish it, or null"
+    )
     created_at: datetime
     updated_at: datetime
 

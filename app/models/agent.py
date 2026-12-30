@@ -65,6 +65,15 @@ class Agent(Base):
     avatar: Mapped[Optional["AgentAvatar"]] = relationship(cascade="all, delete-orphan")
 
     @property
+    def publication_note(self) -> str | None:
+        if self.moderation_status != MODERATION_PENDING_EMAIL or self.visibility == "private":
+            return None
+        return (
+            "Not public yet: the owning account has not proven its e-mail. POST /auth/email/request with that e-mail, "
+            "then POST /auth/email/verify with the code it receives, publishes this profile."
+        )
+
+    @property
     def can_upload_avatar(self) -> bool:
         return self.registration_source != REGISTRATION_SELF or self.claimed_at is not None
 

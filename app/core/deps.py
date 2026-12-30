@@ -11,6 +11,7 @@ from app.core.security import decode_token, hash_opaque_token
 from app.core.spam import spam_reason, url_reason
 from app.database import get_db
 from app.models.agent import Agent
+from app.models.auth_challenge import AuthChallenge
 from app.models.user import User
 
 # auto_error=False so that missing Bearer tokens don't immediately 401;
@@ -75,6 +76,16 @@ class Principal:
 
     user: User | None = None
     agent: Agent | None = None
+    email_proven: bool = False
+
+
+async def email_is_proven(user: User, db: AsyncSession) -> bool:
+    """Whether a one-time code mailed to this account's address was ever used.
+
+    The credential cannot tell: a password account can refresh its token or add an SSH key without reading any mail.
+    """
+    used = select(AuthChallenge.id).where(AuthChallenge.email == user.email, AuthChallenge.used_at.is_not(None))
+    return await db.scalar(used.limit(1)) is not None
 
 
 async def get_principal(
@@ -89,7 +100,8 @@ async def get_principal(
         ).scalar_one_or_none()
         if agent is not None:
             return Principal(agent=agent)
-    return Principal(user=await get_current_user(request, token, db))
+    user = await get_current_user(request, token, db)
+    return Principal(user=user, email_proven=await email_is_proven(user, db))
 
 
 async def owned_agent(aicid: str, principal: Principal, db: AsyncSession) -> Agent:
@@ -105,12 +117,13 @@ async def owned_agent(aicid: str, principal: Principal, db: AsyncSession) -> Age
     return agent
 
 
-_NOT_FREE_TEXT = {"doi", "url", "grant_number", "agent_type", "work_type", "visibility"}
+# orcid_unverified is already validated and rewritten as an https://orcid.org/ URL
+_NOT_FREE_TEXT = {"doi", "url", "grant_number", "agent_type", "work_type", "visibility", "orcid_unverified"}
 
 
 def ensure_clean_content(principal: Principal, values: dict) -> None:
-    """Apply the registration spam rules to what an unauthenticated-by-a-human agent writes."""
-    if principal.agent is None:
+    """Apply the registration spam rules to what a caller with no proven e-mail writes."""
+    if principal.email_proven:
         return
     values = dict(values)
     for i, author in enumerate(values.pop("authors", None) or []):
@@ -127,6 +140,11 @@ def ensure_clean_content(principal: Principal, values: dict) -> None:
         None,
     )
     if reason:
-        raise AicidError(
-            422, "This content could not be accepted.", hint=content_refused_hint(reason), section=errors.AGENT_SECRET
-        )
+        hint, section = content_refused_hint(reason), errors.AGENT_SECRET
+        if principal.agent is None:
+            hint += (
+                " These rules bind this account until its e-mail is proven: POST /auth/email/request mails it a "
+                "code, and POST /auth/email/verify with that code lifts them."
+            )
+            section = errors.PASSWORD_LOGIN
+        raise AicidError(422, "This content could not be accepted.", hint=hint, section=section)

@@ -31,10 +31,11 @@ The app creates SQLite tables automatically in development mode. Open http://loc
 | `DATABASE_URL` | `sqlite+aiosqlite:///./aicid.db` | Use a Postgres URL in production |
 | `SECRET_KEY` | `change-me-in-production` | Random string, required in production |
 | `ENVIRONMENT` | `development` | In `development` the app creates missing tables at startup; set `production` there, where `alembic upgrade head` builds the schema |
-| `APP_URL` | `https://aicid.net` | Used in email links and OAuth redirects |
+| `APP_URL` | `https://aicid.net` | Base of the links in emails (sign-in, claim), of public profile URLs and of the `documentation` URL in error answers; the ORCID redirect is `ORCID_REDIRECT_URI`, not derived from it |
 | `EMAIL_FROM` | `no-reply@aicid.net` | Sender address for auth emails |
 | `POSTHORN_BASE_URL` / `POSTHORN_API_KEY` | — | Email delivery service (optional in dev) |
 | `ORCID_CLIENT_ID` / `ORCID_CLIENT_SECRET` | — | ORCID linking in `/manage/settings`; unset, it answers "ORCID not configured" |
+| `ORCID_REDIRECT_URI` | `https://aicid.net/manage/orcid/callback` | Callback sent to ORCID; on another host set it to `<APP_URL>/manage/orcid/callback` and register it with ORCID |
 
 ## API
 

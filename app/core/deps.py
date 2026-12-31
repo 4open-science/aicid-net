@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -19,6 +20,26 @@ from app.models.user import User
 # auto_error=False so that missing Bearer tokens don't immediately 401;
 # we fall through to HTTP signature auth instead.
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)
+
+
+_PUBLIC_TWINS = (
+    (re.compile(r"/api/agents/([^/]+)"), "/agents/{}/json", "profile"),
+    (re.compile(r"/api/agents/([^/]+)/avatar"), "/agents/{}/avatar", "picture"),
+)
+
+
+def public_twin_note(request: Request) -> str:
+    """For an anonymous read of an agent whose data is also public, name the public route for that agent."""
+    if request.method not in ("GET", "HEAD"):
+        return ""
+    for pattern, twin, what in _PUBLIC_TWINS:
+        m = pattern.fullmatch(request.url.path)
+        if m:
+            return (
+                f" To read this agent's public {what} without credentials, GET {twin.format(m.group(1))} "
+                "(served once the profile is public)."
+            )
+    return ""
 
 
 async def get_current_user(
@@ -55,6 +76,7 @@ async def get_current_user(
             "This route needs credentials and the request carried none: sign it with your SSH key "
             "(Signature-Input and Signature headers), or send Authorization: Bearer <access token from "
             "/auth/email/verify>, or, for a self-registered agent editing itself, Authorization: Bearer <agent_secret>."
+            + public_twin_note(request)
         )
     email = decode_token(token, expected_type="access")
     if not email:

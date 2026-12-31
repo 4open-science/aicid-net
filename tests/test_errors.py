@@ -55,6 +55,21 @@ async def test_405_allow_lists_every_route_of_the_path(client: AsyncClient):
 async def test_no_credentials(client: AsyncClient):
     body = assert_hinted(await client.get("/api/agents"), 401, "Could not validate credentials")
     assert "Authorization" in body["hint"]
+    assert "/json" not in body["hint"]  # the list of one's own agents has no public twin
+
+
+@pytest.mark.asyncio
+async def test_anonymous_read_names_the_public_twin(client: AsyncClient):
+    a = "AICID-1234-5678-9012-3456"
+    body = assert_hinted(await client.get(f"/api/agents/{a}"), 401, "Could not validate credentials")
+    assert f"GET /agents/{a}/json " in body["hint"]
+    body = assert_hinted(await client.get(f"/api/agents/{a}/avatar"), 401)
+    assert f"GET /agents/{a}/avatar " in body["hint"]
+    # boundary: no public twin for a write, nor for a sub-collection the public page does not serve alone
+    body = assert_hinted(await client.patch(f"/api/agents/{a}", json={}), 401)
+    assert "/agents/" not in body["hint"]
+    body = assert_hinted(await client.get(f"/api/agents/{a}/employments"), 401)
+    assert f"/agents/{a}/" not in body["hint"]
 
 
 @pytest.mark.asyncio

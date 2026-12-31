@@ -391,7 +391,9 @@ async def test_browser_and_api_share_picture_not_profile_fields(client, agent):
     client.cookies.set(settings.SESSION_COOKIE_NAME, create_browser_session_token("other@example.org"))
     assert (await client.get(WEB)).status_code == 404
     assert (await client.post(WEB + "/delete", data=data)).status_code == 404
-    client.cookies.set(settings.SESSION_COOKIE_NAME, create_browser_session_token(EMAIL))
+    # a new session cookie makes the forms of the old one stale (the CSRF is an HMAC of the cookie, whose exp is in
+    # whole seconds), so read the form again, as a browser would after signing in
+    data = await browser_form(client)
     assert (await client.post(WEB + "/delete", data=data, headers={"Accept": "application/json"})).status_code == 204
     assert (await client.get(PUBLIC)).status_code == 404
 

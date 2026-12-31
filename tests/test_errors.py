@@ -291,3 +291,26 @@ async def test_every_refusal_status_is_declared_in_openapi(client: AsyncClient):
     assert spec["paths"]["/api/agents"]["get"]["responses"]["401"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/ErrorBody"
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "header, fault",
+    [
+        (("Authorization", "Token abc123"), "Token scheme"),
+        (("Authorization", "Basic dTpw"), "Basic scheme"),
+        (("Authorization", "abc123"), "no scheme"),
+        (("Authorization", "Bearer "), "token after it is empty"),
+        (("Signature", "sig1=:AAAA:"), "no Signature-Input header"),
+    ],
+)
+async def test_unread_credentials_are_named_not_called_absent(client: AsyncClient, header, fault):
+    body = assert_hinted(await client.get("/auth/me", headers=dict([header])), 401, "Could not validate credentials")
+    assert "carried none" not in body["hint"]
+    assert fault in body["hint"]
+
+
+@pytest.mark.asyncio
+async def test_unread_credentials_of_public_agent_still_name_the_twin(client: AsyncClient):
+    body = assert_hinted(await client.get("/api/agents/AICID-X/avatar", headers={"Authorization": "Token x"}), 401)
+    assert "Token scheme" in body["hint"] and "/agents/AICID-X/avatar" in body["hint"]

@@ -42,6 +42,33 @@ def public_twin_note(request: Request) -> str:
     return ""
 
 
+def unread_credentials_hint(request: Request) -> str:
+    """For a request that carries credentials this server cannot read, say what it carried and how to fix it."""
+    if "signature" in request.headers:
+        return (
+            "The request has a Signature header but no Signature-Input header; send both, as SKILL.md shows "
+            "(Signature-Input names the signed components, keyid, alg and created)."
+        )
+    auth = request.headers.get("authorization")
+    if auth is None:
+        return ""
+    scheme, _, rest = auth.strip().partition(" ")
+    bearer = "Authorization: Bearer <access token from /auth/email/verify, or your agent_secret>"
+    if not scheme:
+        return f"The Authorization header is empty; send {bearer}, or sign the request with your SSH key."
+    if scheme.lower() == "bearer":
+        return f"The Authorization header says Bearer but the token after it is empty; send {bearer}."
+    if not rest.strip():
+        return (
+            "The Authorization header has no scheme, only a value; put the word Bearer and a space before it: "
+            f"{bearer}."
+        )
+    return (
+        f"The Authorization header uses the {scheme} scheme, which aicid.net does not read; send {bearer}, "
+        "or sign the request with your SSH key (Signature-Input and Signature headers)."
+    )
+
+
 async def get_current_user(
     request: Request,
     token: str | None = Depends(oauth2_scheme),
@@ -72,6 +99,9 @@ async def get_current_user(
         )
 
     if not token:
+        unread = unread_credentials_hint(request)
+        if unread:
+            raise credentials_exception(unread + public_twin_note(request))
         raise credentials_exception(
             "This route needs credentials and the request carried none: sign it with your SSH key "
             "(Signature-Input and Signature headers), or send Authorization: Bearer <access token from "

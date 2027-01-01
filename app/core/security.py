@@ -61,6 +61,33 @@ def decode_token(token: str, expected_type: str | None = None) -> Optional[str]:
         return None
 
 
+TOKEN_KINDS = {
+    "access": "an access token",
+    "refresh": "a refresh token",
+    "browser_session": f"a browser-session token (the {settings.SESSION_COOKIE_NAME} cookie of the web pages)",
+}
+
+
+def token_fault(token: str, expected_type: str) -> str | None:
+    """Why TOKEN, refused as EXPECTED_TYPE, was refused, when it is one of ours and that can be told; else None.
+
+    A token we signed has a readable `type` and `exp`, so the refusal can name the fault: "expired at <time>" or
+    "is <the kind it is>". A token whose signature does not verify (forged, truncated, another server's) gets None.
+    """
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM], options={"verify_exp": False})
+    except JWTError:
+        return None
+    kind = str(payload.get("type"))
+    if kind != expected_type:
+        return f"is {TOKEN_KINDS.get(kind, f'a token of type {kind!r}')}, not {TOKEN_KINDS[expected_type]}"
+    exp = payload.get("exp")
+    if isinstance(exp, int | float) and not isinstance(exp, bool) and exp <= datetime.now(timezone.utc).timestamp():
+        when = datetime.fromtimestamp(exp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return f"expired at {when}"
+    return None
+
+
 def issued_before(token: str, moment: datetime) -> bool:
     """Whether TOKEN (already decoded as valid) was issued before MOMENT; a token without `iat` predates them all."""
     # sub-second iat (RFC 7519 NumericDate allows it): a whole second would let a token refreshed in the same

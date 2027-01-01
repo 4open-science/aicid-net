@@ -9,7 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core import errors
-from app.core.deps import end_pre_proof_credentials, ensure_issued_after_proof, get_current_user
+from app.core.deps import (
+    end_pre_proof_credentials,
+    ensure_issued_after_proof,
+    get_current_user,
+    refresh_token_hint,
+)
 from app.core.email import EmailDeliveryError, send_email
 from app.core.errors import AicidError
 from app.core.security import (
@@ -408,7 +413,7 @@ async def refresh(body: TokenRefresh, db: AsyncSession = Depends(get_db)):
         raise AicidError(
             401,
             "Invalid or expired refresh token",
-            hint="Send the refresh_token (not the access_token) from your last login; if it expired, request a new code with POST /auth/email/request.",
+            hint=refresh_token_hint(body.refresh_token),
             section=errors.EMAIL_AUTH,
         )
     result = await db.execute(select(User).where(User.email == email))

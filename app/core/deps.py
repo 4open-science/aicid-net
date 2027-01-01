@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import errors
 from app.core.errors import AicidError, agent_not_found, content_refused_hint, not_your_agent
-from app.core.security import decode_token, hash_opaque_token, issued_before
+from app.core.security import decode_token, hash_opaque_token, issued_before, token_fault
 from app.core.spam import spam_reason, url_reason
 from app.database import get_db
 from app.models.agent import Agent
@@ -69,6 +69,52 @@ def unread_credentials_hint(request: Request) -> str:
     )
 
 
+def access_token_hint(token: str) -> str:
+    """The 401 hint for a Bearer value that is not a valid access token, naming the fault when it can be told."""
+    fault = token_fault(token, "access")
+    if fault is None:
+        return (
+            "The Bearer token is neither an access token signed by aicid.net nor a live agent_secret: send the "
+            "access_token from POST /auth/email/verify (or /auth/token), or, for a self-registered agent, the "
+            "agent_secret returned at registration, not revoked."
+        )
+    if fault.startswith("expired"):
+        return (
+            f"This access token {fault}: get a new one with POST /auth/refresh and your refresh_token, or, "
+            "without one, POST /auth/email/request then /auth/email/verify."
+        )
+    if fault.startswith("is a refresh token"):
+        return (
+            f"This Bearer token {fault}: send the access_token of the same login, or trade this one for a "
+            'new pair at POST /auth/refresh with {"refresh_token": "<it>"}.'
+        )
+    return (
+        f"This Bearer token {fault}: the API reads an access token; get one with POST /auth/email/request then "
+        "/auth/email/verify."
+    )
+
+
+def refresh_token_hint(token: str) -> str:
+    """The 401 hint of POST /auth/refresh for a value that is not a valid refresh token."""
+    fault = token_fault(token, "refresh")
+    if fault is None:
+        return (
+            "The refresh_token is not a token signed by aicid.net: send the refresh_token returned with your "
+            "access token by POST /auth/token or /auth/email/verify, unchanged."
+        )
+    if fault.startswith("expired"):
+        return f"This refresh token {fault}: request a new code with POST /auth/email/request, then /auth/email/verify."
+    if fault.startswith("is an access token"):
+        return (
+            f"This token {fault}: send the refresh_token returned next to it; this access token itself still "
+            "works as Authorization: Bearer until it expires."
+        )
+    return (
+        f"This token {fault}: send the refresh_token returned by POST /auth/token or /auth/email/verify; without "
+        "one, request a new code with POST /auth/email/request."
+    )
+
+
 async def get_current_user(
     request: Request,
     token: str | None = Depends(oauth2_scheme),
@@ -110,11 +156,7 @@ async def get_current_user(
         )
     email = decode_token(token, expected_type="access")
     if not email:
-        raise credentials_exception(
-            "The Bearer token is not a valid access token, or it expired: get a fresh one with POST /auth/refresh "
-            "or /auth/email/request, or, if it is an agent_secret, check that it is the one returned at registration "
-            "and not revoked."
-        )
+        raise credentials_exception(access_token_hint(token))
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:

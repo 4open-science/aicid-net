@@ -34,7 +34,7 @@ def public_twin_note(request: Request) -> str:
         return ""
     for pattern, twin, what in _PUBLIC_TWINS:
         m = pattern.fullmatch(request.url.path)
-        if m:
+        if m and errors.aicid_fault(m.group(1)) is None:  # a bad AICID has no public twin either
             return (
                 f" To read this agent's public {what} without credentials, GET {twin.format(m.group(1))} "
                 "(served once the profile is public)."

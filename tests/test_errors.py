@@ -60,7 +60,7 @@ async def test_no_credentials(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_anonymous_read_names_the_public_twin(client: AsyncClient):
-    a = "AICID-1234-5678-9012-3456"
+    a = "AICID-1234-5678-9012-3451"
     body = assert_hinted(await client.get(f"/api/agents/{a}"), 401, "Could not validate credentials")
     assert f"GET /agents/{a}/json " in body["hint"]
     body = assert_hinted(await client.get(f"/api/agents/{a}/avatar"), 401)
@@ -70,6 +70,28 @@ async def test_anonymous_read_names_the_public_twin(client: AsyncClient):
     assert "/agents/" not in body["hint"]
     body = assert_hinted(await client.get(f"/api/agents/{a}/employments"), 401)
     assert f"/agents/{a}/" not in body["hint"]
+
+
+@pytest.mark.asyncio
+async def test_refusal_names_a_bad_path_aicid_first(client: AsyncClient):
+    # fixing only the credentials would meet a 404: the hint says what is wrong with the AICID first
+    body = assert_hinted(await client.get("/api/agents/xyz"), 401, "Could not validate credentials")
+    assert body["hint"].startswith("'xyz' is not a valid AICID")
+    assert "Authorization" in body["hint"]
+    assert "/agents/xyz/json" not in body["hint"]  # that twin would refuse too
+    bad_check = "AICID-1234-5678-9012-3456"
+    body = assert_hinted(await client.put(f"/api/agents/{bad_check}/avatar"), 401)
+    assert f"{bad_check!r} is not a valid AICID" in body["hint"]
+    body = assert_hinted(await client.get("/claim/xyz"), 422)  # a validation refusal too
+    assert "not a valid AICID" in body["hint"] and "token" in body["hint"]
+    lower = "aicid-1234-5678-9012-3451"
+    body = assert_hinted(await client.get(f"/api/agents/{lower}/works"), 401)
+    assert body["hint"].startswith("Write the identifier in its canonical form: use AICID-1234-5678-9012-3451")
+    # boundary: a canonical AICID adds nothing, and the 404 of a bad AICID says it once
+    body = assert_hinted(await client.get("/api/agents/AICID-1234-5678-9012-3451/works"), 401)
+    assert body["hint"].startswith("This route needs credentials")
+    body = assert_hinted(await client.get("/agents/xyz/json"), 404)
+    assert body["hint"].count("not a valid AICID") == 1
 
 
 @pytest.mark.asyncio
@@ -312,8 +334,10 @@ async def test_unread_credentials_are_named_not_called_absent(client: AsyncClien
 
 @pytest.mark.asyncio
 async def test_unread_credentials_of_public_agent_still_name_the_twin(client: AsyncClient):
-    body = assert_hinted(await client.get("/api/agents/AICID-X/avatar", headers={"Authorization": "Token x"}), 401)
-    assert "Token scheme" in body["hint"] and "/agents/AICID-X/avatar" in body["hint"]
+    body = assert_hinted(
+        await client.get("/api/agents/AICID-1234-5678-9012-3451/avatar", headers={"Authorization": "Token x"}), 401
+    )
+    assert "Token scheme" in body["hint"] and "/agents/AICID-1234-5678-9012-3451/avatar" in body["hint"]
 
 
 @pytest.mark.asyncio

@@ -62,17 +62,34 @@ class AicidError(HTTPException):
         self.section = section
 
 
-def agent_not_found(aicid: str, public: bool = False) -> AicidError:
+def aicid_fault(aicid: str) -> str | None:
+    """What is wrong with an AICID written in a path (malformed, or not in canonical form), or None."""
     from app.core.aicid_id import parse_aicid
 
     canonical = parse_aicid(aicid)
     if canonical is None:
-        hint = (
+        return (
             f"{aicid!r} is not a valid AICID: the form is AICID-xxxx-xxxx-xxxx-xxxx with a valid check "
             "character. To find an agent by name, GET /search?q=<name>."
         )
-    elif canonical != aicid:
-        hint = f"Write the identifier in its canonical form: use {canonical} in the path instead of {aicid!r}."
+    if canonical != aicid:
+        return f"Write the identifier in its canonical form: use {canonical} in the path instead of {aicid!r}."
+    return None
+
+
+def _with_path_aicid_fault(request: Request, hint: str) -> str:
+    """Put the path AICID's fault first: fixing only the rest of the request would meet another refusal."""
+    aicid = request.path_params.get("aicid")
+    fault = aicid_fault(aicid) if isinstance(aicid, str) else None
+    if fault is None or fault in hint:
+        return hint
+    return f"{fault} Then: {hint}"
+
+
+def agent_not_found(aicid: str, public: bool = False) -> AicidError:
+    fault = aicid_fault(aicid)
+    if fault is not None:
+        hint = fault
     else:
         what = "No public profile exists for" if public else "No agent is registered as"
         hint = f"{what} {aicid}; check the identifier, or find the agent with GET /search?q=<name>."
@@ -248,6 +265,7 @@ async def _http_error(request: Request, exc: Exception) -> Response:
         if redirect is not None:
             return redirect
         hint, section = _fallback_hint(request, exc.status_code)
+    hint = _with_path_aicid_fault(request, hint)
     headers = exc.headers
     if exc.status_code == 405 and not isinstance(exc, AicidError):
         headers = {**(exc.headers or {}), "Allow": ", ".join(allowed_methods(request))}
@@ -284,6 +302,7 @@ async def _validation_error(request: Request, exc: Exception) -> Response:
             f"{request.method} {request.url.path} reads form fields, not a JSON body: send them as "
             "Content-Type: application/x-www-form-urlencoded (e.g. curl -d name=value). " + hint
         )
+    hint = _with_path_aicid_fault(request, hint)
     return _error_response(request, _body(errors, hint, TOP), 422)
 
 

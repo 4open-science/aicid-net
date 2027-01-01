@@ -9,6 +9,7 @@ from app.core import errors
 from app.core.deps import Principal, ensure_clean_content, get_principal
 from app.core.deps import owned_agent as _get_owned_agent
 from app.core.errors import AicidError
+from app.core.unstorable import RowId
 from app.database import get_db
 from app.models.work import Work
 from app.schemas.work import WorkCreate, WorkRead, WorkUpdate
@@ -46,7 +47,7 @@ async def list_works(
 @router.patch("/{aicid}/works/{work_id}", response_model=WorkRead)
 async def update_work(
     aicid: str,
-    work_id: int,
+    work_id: RowId,
     body: WorkUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_principal),
@@ -72,7 +73,7 @@ async def update_work(
 @router.delete("/{aicid}/works/{work_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_work(
     aicid: str,
-    work_id: int,
+    work_id: RowId,
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_principal),
 ):

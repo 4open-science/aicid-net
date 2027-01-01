@@ -8,6 +8,7 @@ from app.core import errors
 from app.core.deps import get_current_user
 from app.core.errors import AicidError
 from app.core.http_signature import compute_fingerprint
+from app.core.unstorable import RowId
 from app.database import get_db
 from app.models.ssh_key import SSHKey
 from app.models.user import User
@@ -67,7 +68,7 @@ async def add_ssh_key(
 
 @router.delete("/ssh-keys/{key_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_ssh_key(
-    key_id: int,
+    key_id: RowId,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):

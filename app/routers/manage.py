@@ -13,6 +13,7 @@ from app.config import settings
 from app.core.avatars import MAX_MIB as AVATAR_MAX_MIB
 from app.core.http_signature import compute_fingerprint
 from app.core.security import decode_token
+from app.core.unstorable import RowId
 from app.database import get_db
 from app.models.agent import Agent
 from app.models.ssh_key import SSHKey
@@ -287,7 +288,7 @@ async def add_ssh_key_browser(
 @router.post("/manage/settings/ssh-keys/{key_id}/delete", response_class=RedirectResponse, status_code=303)
 async def delete_ssh_key_browser(
     request: Request,
-    key_id: int,
+    key_id: RowId,
     db: AsyncSession = Depends(get_db),
 ):
     user = await _get_browser_user(request, db)

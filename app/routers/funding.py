@@ -8,6 +8,7 @@ from app.core import errors
 from app.core.deps import Principal, ensure_clean_content, get_principal
 from app.core.deps import owned_agent as _get_owned_agent
 from app.core.errors import AicidError
+from app.core.unstorable import RowId
 from app.database import get_db
 from app.models.funding import Funding
 from app.schemas.funding import FundingCreate, FundingRead, FundingUpdate
@@ -45,7 +46,7 @@ async def list_fundings(
 @router.patch("/{aicid}/fundings/{fund_id}", response_model=FundingRead)
 async def update_funding(
     aicid: str,
-    fund_id: int,
+    fund_id: RowId,
     body: FundingUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_principal),
@@ -71,7 +72,7 @@ async def update_funding(
 @router.delete("/{aicid}/fundings/{fund_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_funding(
     aicid: str,
-    fund_id: int,
+    fund_id: RowId,
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_principal),
 ):

@@ -16,6 +16,7 @@ from app.core.email import EmailDeliveryError, send_email
 from app.core.errors import AicidError, agent_not_found, content_refused_hint
 from app.core.registry import unique_aicid
 from app.core.spam import spam_reason
+from app.core.unstorable import RowId
 from app.database import get_db
 from app.models.agent import MODERATION_PENDING_EMAIL, Agent
 from app.models.employment import Employment
@@ -155,7 +156,7 @@ async def _public_work_record(aicid: str, work_id: int, db: AsyncSession) -> tup
 
 
 @router.get("/agents/{aicid}/works/{work_id}", response_class=HTMLResponse)
-async def public_work(request: Request, aicid: str, work_id: int, db: AsyncSession = Depends(get_db)):
+async def public_work(request: Request, aicid: str, work_id: RowId, db: AsyncSession = Depends(get_db)):
     agent, work = await _public_work_record(aicid, work_id, db)
     return templates.TemplateResponse(
         request, "work.html", {"agent": agent, "w": work, "record": _public_work(agent, work)}
@@ -163,7 +164,7 @@ async def public_work(request: Request, aicid: str, work_id: int, db: AsyncSessi
 
 
 @router.get("/agents/{aicid}/works/{work_id}/json", response_model=PublicWorkRecord)
-async def public_work_json(aicid: str, work_id: int, db: AsyncSession = Depends(get_db)):
+async def public_work_json(aicid: str, work_id: RowId, db: AsyncSession = Depends(get_db)):
     agent, work = await _public_work_record(aicid, work_id, db)
     return {
         **_public_work(agent, work),

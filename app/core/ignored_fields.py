@@ -27,18 +27,18 @@ MAX_FIELDS = 20
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.\-\[\]]")
 
 
-def _model_of(annotation: object) -> tuple[type[BaseModel] | None, bool]:
+def model_of(annotation: object) -> tuple[type[BaseModel] | None, bool]:
     """The BaseModel inside an annotation (Optional, list[...]), and whether it is a list of it."""
     origin = typing.get_origin(annotation)
     if origin in (typing.Union, types.UnionType):
         for arg in typing.get_args(annotation):
-            model, many = _model_of(arg)
+            model, many = model_of(arg)
             if model is not None:
                 return model, many
         return None, False
     if origin in (list, typing.List):
         args = typing.get_args(annotation)
-        model, _ = _model_of(args[0]) if args else (None, False)
+        model, _ = model_of(args[0]) if args else (None, False)
         return model, model is not None
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return annotation, False
@@ -60,7 +60,7 @@ def unknown_keys(model: type[BaseModel], data: object, prefix: str = "") -> list
         if known is None:
             found.append(prefix + str(key))
             continue
-        sub, many = _model_of(known.annotation)
+        sub, many = model_of(known.annotation)
         if sub is None:
             continue
         items = value if many and isinstance(value, list) else [value]
@@ -79,7 +79,7 @@ def body_model(routes: list, scope: dict) -> type[BaseModel] | None:
         if match == Match.FULL:
             if route.body_field is None:
                 return None
-            model, many = _model_of(route.body_field.field_info.annotation)
+            model, many = model_of(route.body_field.field_info.annotation)
             return None if many else model
     return None
 

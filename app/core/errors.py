@@ -271,7 +271,9 @@ async def _validation_error(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, RequestValidationError)
     from fastapi.encoders import jsonable_encoder
 
-    errors = jsonable_encoder(exc.errors())
+    from app.core.unstorable import printable
+
+    errors = printable(jsonable_encoder(exc.errors()))
     hint = _validation_hint(errors)
     body_hint = _body_encoding_hint(request, errors)
     if body_hint is not None:

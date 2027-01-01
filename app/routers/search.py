@@ -41,8 +41,8 @@ async def search_agents(
     agent_type: Optional[str] = Query(None),
     organization: Optional[str] = Query(None),
     base_model: Optional[str] = Query(None),
-    limit: int = Query(20, le=100),
-    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=0, le=100),
+    offset: int = Query(0, ge=0, le=2**63 - 1),  # the database counts rows in a signed 64-bit integer
     db: AsyncSession = Depends(get_db),
 ):
     stmt = select(Agent).where(Agent.visibility == "public", Agent.moderation_status.is_(None))

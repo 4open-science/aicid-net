@@ -1,7 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,6 +20,7 @@ from app.config import settings
 from app.core import errors
 from app.core.head import HeadAsGetMiddleware
 from app.core.ignored_fields import IgnoredFieldsMiddleware
+from app.core.nul import refuse_nul_query
 from app.core.refusals import declare as declare_refusals
 from app.database import Base, engine
 from app.routers import (  # noqa: F401
@@ -54,6 +55,7 @@ application = FastAPI(
     description=settings.APP_DESCRIPTION,
     version="0.1.0",
     lifespan=lifespan,
+    dependencies=[Depends(refuse_nul_query)],  # %00 in a query value: hinted 422, not a driver crash
     docs_url="/openapi",
     redoc_url="/redoc",
 )

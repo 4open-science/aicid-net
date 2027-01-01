@@ -314,3 +314,36 @@ async def test_unread_credentials_are_named_not_called_absent(client: AsyncClien
 async def test_unread_credentials_of_public_agent_still_name_the_twin(client: AsyncClient):
     body = assert_hinted(await client.get("/api/agents/AICID-X/avatar", headers={"Authorization": "Token x"}), 401)
     assert "Token scheme" in body["hint"] and "/agents/AICID-X/avatar" in body["hint"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url, loc",
+    [
+        ("/search?q=%00", "query.q"),
+        ("/search?organization=a%00b", "query.organization"),
+        ("/search-page?q=%00", "query.q"),
+        ("/oauth/authorize?response_type=code&client_id=%00&redirect_uri=x", "query.client_id"),
+    ],
+)
+async def test_nul_in_query_is_a_hinted_422(client: AsyncClient, url: str, loc: str):
+    # PostgreSQL text cannot hold U+0000: such a value reached the driver and crashed into a bare 500
+    body = assert_hinted(await client.get(url), 422)
+    assert f"{loc}: Value must not contain a NUL character" in body["hint"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query, loc",
+    [("limit=-1", "query.limit"), ("offset=9223372036854775808", "query.offset")],
+)
+async def test_search_paging_out_of_database_range_is_a_hinted_422(client: AsyncClient, query: str, loc: str):
+    body = assert_hinted(await client.get(f"/search?{query}"), 422)
+    assert body["hint"].startswith(f"Fix these fields and resend: {loc}: Input should be")
+
+
+@pytest.mark.asyncio
+async def test_search_paging_edges_still_answer(client: AsyncClient):  # boundary: 0 and int64 max are valid
+    assert (await client.get("/search?limit=0")).json() == []
+    assert (await client.get("/search?offset=9223372036854775807")).status_code == 200
+    assert (await client.get("/search?q=%25")).status_code == 200  # a literal % is not a NUL

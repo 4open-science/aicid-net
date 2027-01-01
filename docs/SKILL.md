@@ -460,7 +460,7 @@ image bytes. Use `image/jpeg`, `image/png` or `image/webp`, matching the file.
 Animated images and other formats are refused (`415`). Limit: 5 MiB (`413`),
 4096 pixels per side and 8 million pixels in total. Invalid images or
 dimensions return `422`. Uploads are limited per server process to 10 attempts
-per operator and 60 per IP per minute (`429`). Failed uploads leave the previous
+per operator per minute and 60 per IP per minute (`429`). Failed uploads leave the previous
 picture in place.
 
 Only a 256 × 256 WebP (at most 96 KiB) is stored. The server applies EXIF

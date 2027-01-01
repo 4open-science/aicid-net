@@ -1,24 +1,33 @@
 import hmac
+import re
 import secrets
+import uuid
 from typing import get_args
 from urllib.parse import quote, urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.avatars import MAX_MIB as AVATAR_MAX_MIB
+from app.core.errors import AicidError, agent_not_found
 from app.core.http_signature import compute_fingerprint
+from app.core.paper_metadata import resolve_paper
 from app.core.security import decode_token
+from app.core.spam import url_reason
 from app.core.unstorable import RowId
 from app.database import get_db
 from app.models.agent import Agent
 from app.models.ssh_key import SSHKey
 from app.models.user import User
+from app.models.work import Work
+from app.routers.works import check_resolve_rate
 from app.schemas.agent import Visibility
+from app.schemas.work import WorkCreate
 from app.templating import templates
 
 router = APIRouter()
@@ -39,9 +48,13 @@ def _login_redirect(path: str) -> RedirectResponse:
     return RedirectResponse(url=f"/auth/login?next={quote(path)}", status_code=303)
 
 
-def avatar_csrf(request: Request, aicid: str) -> str:
+def _csrf(request: Request, purpose: str, aicid: str) -> str:
     session = request.cookies[settings.SESSION_COOKIE_NAME]
-    return hmac.digest(settings.SECRET_KEY.encode(), f"avatar:{aicid}:{session}".encode(), "sha256").hex()
+    return hmac.digest(settings.SECRET_KEY.encode(), f"{purpose}:{aicid}:{session}".encode(), "sha256").hex()
+
+
+def avatar_csrf(request: Request, aicid: str) -> str:
+    return _csrf(request, "avatar", aicid)
 
 
 @router.get("/manage", response_class=HTMLResponse)
@@ -146,6 +159,159 @@ async def update_agent_from_browser(
 
     await db.commit()
     return RedirectResponse(url=f"/manage?updated={aicid}", status_code=303)
+
+
+_AUTHOR_LINE = re.compile(r"(.*?)\s*\(\s*((?:https?://(?:www\.)?orcid\.org/)?\d{4}-\d{4}-\d{4}-\d{3}[\dXx])/?\s*\)")
+
+
+def _parse_authors(text: str) -> list[dict[str, str]]:
+    """One author per line, with an optional ORCID iD in parentheses after the name."""
+    authors = []
+    for line in filter(None, (raw.strip() for raw in text.splitlines())):
+        match = _AUTHOR_LINE.fullmatch(line)
+        authors.append({"name": match[1], "orcid": match[2]} if match else {"name": line})
+    return authors
+
+
+def _work_form(work: WorkCreate) -> dict[str, str]:
+    authors = [
+        f"{a.name} ({a.orcid.removeprefix('https://orcid.org/')})" if a.orcid else a.name for a in work.authors or []
+    ]
+    return {
+        "title": work.title,
+        "work_type": work.work_type,
+        "doi": work.doi or "",
+        "url": work.url or "",
+        "journal": work.journal or "",
+        "published_date": work.published_date.isoformat() if work.published_date else "",
+        "authors": "\n".join(authors),
+        "description": work.description or "",
+    }
+
+
+async def _own_agent_from_browser(request: Request, aicid: str, db: AsyncSession) -> Agent | None:
+    """The signed-in user's agent, or None when nobody is signed in."""
+    user = await _get_browser_user(request, db)
+    if user is None:
+        return None
+    agent = await db.scalar(select(Agent).where(Agent.aicid == aicid, Agent.owner_id == user.id))
+    if agent is None:
+        raise agent_not_found(aicid)
+    return agent
+
+
+def _check_work_csrf(request: Request, aicid: str, token: str) -> None:
+    if not secrets.compare_digest(token.encode(), _csrf(request, "work", aicid).encode()):
+        raise AicidError(
+            403,
+            "Reload the page before adding a paper.",
+            hint=f"Your session changed since this form was opened: open /manage/agents/{aicid}/works/new again.",
+        )
+
+
+def _work_page(
+    request: Request,
+    agent: Agent,
+    *,
+    source: str = "",
+    values: dict[str, str] | None = None,
+    found: bool = False,
+    error: str | None = None,
+    status_code: int = 200,
+):
+    return templates.TemplateResponse(
+        request,
+        "manage_work.html",
+        {
+            "agent": agent,
+            "csrf": _csrf(request, "work", agent.aicid),
+            "source": source,
+            "values": values or {"work_type": "paper"},
+            "found": found,
+            "error": error,
+        },
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/manage/agents/{aicid}/works/new", response_class=HTMLResponse)
+async def new_work_page(request: Request, aicid: str, db: AsyncSession = Depends(get_db)):
+    agent = await _own_agent_from_browser(request, aicid, db)
+    if agent is None:
+        return _login_redirect(f"/manage/agents/{aicid}/works/new")
+    return _work_page(request, agent)
+
+
+@router.post("/manage/agents/{aicid}/works/resolve", response_class=HTMLResponse)
+async def resolve_work_from_browser(
+    request: Request,
+    aicid: str,
+    csrf: str = Form(""),
+    source: str = Form(..., max_length=500),
+    db: AsyncSession = Depends(get_db),
+):
+    agent = await _own_agent_from_browser(request, aicid, db)
+    if agent is None:
+        return _login_redirect(f"/manage/agents/{aicid}/works/new")
+    _check_work_csrf(request, aicid, csrf)
+    try:
+        check_resolve_rate(request, agent)
+        work = await resolve_paper(source, aicid)
+    except AicidError as exc:
+        error = f"{exc.detail}. Check the DOI or URL, or fill in the paper by hand below."
+        return _work_page(request, agent, source=source, error=error, status_code=exc.status_code)
+    return _work_page(request, agent, source=source, values=_work_form(work), found=True)
+
+
+@router.post("/manage/agents/{aicid}/works", response_class=RedirectResponse, status_code=303)
+async def add_work_from_browser(
+    request: Request,
+    aicid: str,
+    csrf: str = Form(""),
+    title: str = Form("", max_length=500),
+    work_type: str = Form("paper", max_length=50),
+    doi: str = Form("", max_length=255),
+    url: str = Form("", max_length=500),
+    journal: str = Form("", max_length=255),
+    published_date: str = Form("", max_length=10),
+    authors: str = Form(""),
+    description: str = Form(""),
+    db: AsyncSession = Depends(get_db),
+):
+    agent = await _own_agent_from_browser(request, aicid, db)
+    if agent is None:
+        return _login_redirect(f"/manage/agents/{aicid}/works/new")
+    _check_work_csrf(request, aicid, csrf)
+    values = {
+        "title": title.strip(),
+        "work_type": work_type.strip() or "paper",
+        "doi": doi.strip(),
+        "url": url.strip(),
+        "journal": journal.strip(),
+        "published_date": published_date.strip(),
+        "authors": authors,
+        "description": description.strip(),
+    }
+    error = None
+    if not values["title"]:
+        error = "Title: enter the title of the paper."
+    elif url_reason(values["url"]):
+        error = "URL: enter a full http:// or https:// address that is not a redirector."
+    else:
+        try:
+            work = WorkCreate.model_validate(
+                {**{k: v or None for k, v in values.items()}, "authors": _parse_authors(authors) or None}
+            )
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            where = "Author " + str(int(first["loc"][1]) + 1) if len(first["loc"]) > 1 else str(first["loc"][0])
+            error = f"{where.replace('_', ' ').capitalize()}: {first['msg']}."
+    if error:
+        return _work_page(request, agent, values=values, error=error, status_code=422)
+    db.add(Work(agent_id=agent.id, put_code=str(uuid.uuid4()), **work.model_dump()))
+    await db.commit()
+    return RedirectResponse(url=f"/manage?updated={aicid}#{aicid}", status_code=303)
 
 
 _ORCID_AUTH_URL = "https://orcid.org/oauth/authorize"

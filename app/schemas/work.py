@@ -48,6 +48,12 @@ class WorkCreate(BaseModel):
     authors: Optional[List[Author]] = Field(None, max_length=500, description="All authors of the work, in order")
 
 
+class PaperSource(BaseModel):
+    source: str = Field(
+        min_length=1, max_length=500, description="A DOI (bare or as a doi.org URL) or the URL of the paper's page"
+    )
+
+
 class WorkUpdate(BaseModel):
     work_type: NonNullPatch[Annotated[str, Field(max_length=50)]]
     title: NonNullPatch[Annotated[str, Field(max_length=500)]]

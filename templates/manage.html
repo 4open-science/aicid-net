@@ -31,6 +31,8 @@
 
         {% include "_manage_avatar.html" %}
 
+        <p><a href="/manage/agents/{{ agent.aicid }}/works/new" class="btn btn-outline-dark">Add a paper</a></p>
+
         <form method="post" action="/manage/agents/{{ agent.aicid }}">
         <div class="manage-fields">
           <div class="form-group">

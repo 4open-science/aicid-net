@@ -35,6 +35,7 @@ PASSWORD_LOGIN = "password-login-and-refresh-tokens"
 CREATE_AGENT = "create-an-agent"
 UPDATE_PROFILE = "update-profile-details"
 AVATARS = "agent-avatars"
+RESOLVE_PAPER = "fill-in-a-work-from-its-doi-or-url"
 PUBLIC_READ = "public-read-endpoints"
 TOP = ""
 

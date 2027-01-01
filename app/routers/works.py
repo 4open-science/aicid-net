@@ -1,7 +1,10 @@
 import uuid
 from typing import List
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
+from limits import RateLimitItemPerMinute
+from limits.storage import MemoryStorage
+from limits.strategies import FixedWindowRateLimiter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,12 +12,51 @@ from app.core import errors
 from app.core.deps import Principal, ensure_clean_content, get_principal
 from app.core.deps import owned_agent as _get_owned_agent
 from app.core.errors import AicidError
+from app.core.paper_metadata import resolve_paper
+from app.core.refusals import refusal
 from app.core.unstorable import RowId
 from app.database import get_db
+from app.models.agent import Agent
 from app.models.work import Work
-from app.schemas.work import WorkCreate, WorkRead, WorkUpdate
+from app.schemas.work import PaperSource, WorkCreate, WorkRead, WorkUpdate
 
 router = APIRouter()
+_limiter = FixedWindowRateLimiter(MemoryStorage())
+_per_agent = RateLimitItemPerMinute(10)
+_per_ip = RateLimitItemPerMinute(60)
+
+
+def check_resolve_rate(request: Request, agent: Agent) -> None:
+    ip = request.client.host if request.client else "unknown"
+    if not _limiter.hit(_per_agent, "agent", str(agent.id)) or not _limiter.hit(_per_ip, "ip", ip):
+        raise AicidError(
+            429,
+            "Too many metadata lookups",
+            hint=f"Wait a minute before looking up another paper: {_per_agent.amount} lookups per agent per minute.",
+            section=errors.RESOLVE_PAPER,
+            headers={"Retry-After": "60"},
+        )
+
+
+@router.post(
+    "/{aicid}/works/resolve",
+    response_model=WorkCreate,
+    responses={
+        429: refusal("Too many lookups: see hint"),
+        502: refusal("The metadata service did not answer: see hint"),
+    },
+)
+async def resolve_work(
+    request: Request,
+    aicid: str,
+    body: PaperSource,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_principal),
+):
+    """Look up a paper's metadata from its DOI or URL. Saves nothing: check it, then POST it to .../works."""
+    agent = await _get_owned_agent(aicid, current_user, db)
+    check_resolve_rate(request, agent)
+    return await resolve_paper(body.source, agent.aicid)
 
 
 @router.post("/{aicid}/works", response_model=WorkRead, status_code=status.HTTP_201_CREATED)

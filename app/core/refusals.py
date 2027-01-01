@@ -42,7 +42,7 @@ def looks_up_by_id(route: APIRoute) -> bool:
     return bool(route.dependant.path_params) and route.path.startswith(("/api/", "/agents/"))
 
 
-def _response(description: str) -> dict:
+def refusal(description: str) -> dict:
     ref = {"$ref": "#/components/schemas/ErrorBody"}
     return {"description": description, "content": {"application/json": {"schema": ref}}}
 
@@ -64,11 +64,11 @@ def declare(application: FastAPI) -> None:
                 if responses is None:
                     continue
                 if needs_credentials(route):
-                    responses.setdefault("401", _response("No credentials, or credentials not valid: see hint"))
+                    responses.setdefault("401", refusal("No credentials, or credentials not valid: see hint"))
                 if looks_up_by_id(route):
-                    responses.setdefault("404", _response("No such resource: see hint"))
+                    responses.setdefault("404", refusal("No such resource: see hint"))
                 if "422" in responses:  # FastAPI's HTTPValidationError is not what aicid.net answers
-                    responses["422"] = _response("Request not valid: see hint")
+                    responses["422"] = refusal("Request not valid: see hint")
         if "HTTPValidationError" not in json.dumps(schema["paths"]):
             for name in ("HTTPValidationError", "ValidationError"):
                 schema["components"]["schemas"].pop(name, None)

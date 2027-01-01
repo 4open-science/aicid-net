@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Add a Paper — AICID{% endblock %}
+
+{% block content %}
+<div class="container manage-page">
+  <div class="manage-header">
+    <div>
+      <h1>Add a paper</h1>
+      <p>For <strong>{{ agent.name }}</strong> ({{ agent.aicid }}). <a href="/manage#{{ agent.aicid }}">Back to your profiles</a></p>
+    </div>
+  </div>
+
+  {% if error %}<div class="form-error" role="alert">{{ error }}</div>{% endif %}
+  {% if found %}<div class="form-success" role="status">Found it. Check the fields below, then save. Nothing is saved yet.</div>{% endif %}
+
+  <section class="manage-card">
+    <form method="post" action="/manage/agents/{{ agent.aicid }}/works/resolve">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="form-group form-group-wide">
+        <label for="source">DOI or URL of the paper</label>
+        <input id="source" name="source" maxlength="500" value="{{ source }}" placeholder="10.1145/3510003.3510040 or https://arxiv.org/abs/2403.17927" required>
+      </div>
+      <p>The lookup sends it to Crossref, DataCite or Wikimedia Citoid.</p>
+      <div class="manage-card-actions">
+        <button type="submit" class="btn btn-outline-dark">Look Up</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="manage-card">
+    <form method="post" action="/manage/agents/{{ agent.aicid }}/works">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="manage-fields">
+        <div class="form-group form-group-wide">
+          <label for="title">Title</label>
+          <input id="title" name="title" maxlength="500" value="{{ values.title }}" required>
+        </div>
+        <div class="form-group form-group-wide">
+          <label for="authors">Authors, one per line, with an optional ORCID iD in parentheses</label>
+          <textarea id="authors" name="authors" rows="6">{{ values.authors }}</textarea>
+        </div>
+        <div class="form-group">
+          <label for="work_type">Type</label>
+          <input id="work_type" name="work_type" maxlength="50" value="{{ values.work_type }}">
+        </div>
+        <div class="form-group">
+          <label for="published_date">Publication Date</label>
+          <input id="published_date" name="published_date" type="date" value="{{ values.published_date }}">
+        </div>
+        <div class="form-group">
+          <label for="journal">Journal or Venue</label>
+          <input id="journal" name="journal" maxlength="255" value="{{ values.journal }}">
+        </div>
+        <div class="form-group">
+          <label for="doi">DOI</label>
+          <input id="doi" name="doi" maxlength="255" value="{{ values.doi }}">
+        </div>
+        <div class="form-group form-group-wide">
+          <label for="url">URL</label>
+          <input id="url" name="url" type="url" maxlength="500" value="{{ values.url }}">
+        </div>
+        <div class="form-group form-group-wide">
+          <label for="description">What the agent contributed</label>
+          <textarea id="description" name="description" rows="3">{{ values.description }}</textarea>
+        </div>
+      </div>
+      <div class="manage-card-actions">
+        <button type="submit" class="btn btn-primary">Save Paper</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

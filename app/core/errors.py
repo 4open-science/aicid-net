@@ -295,6 +295,8 @@ async def _validation_error(request: Request, exc: Exception) -> Response:
     errors = printable(jsonable_encoder(exc.errors()))
     hint = _validation_hint(errors)
     body_hint = _body_encoding_hint(request, errors)
+    if body_hint is None:
+        body_hint = _body_shape_hint(request, errors)
     if body_hint is not None:
         hint = body_hint
     elif _form_route_sent_other(request):
@@ -331,6 +333,60 @@ def _body_encoding_hint(request: Request, errors: list[Any]) -> str | None:
         f"{route} reads a JSON object, and the body was sent as {ctype}: send it as "
         'Content-Type: application/json (e.g. curl --json \'{"name": "value"}\'), not as form '
         "fields (curl -d). The schema of the object is at /openapi.json."
+    )
+
+
+def _json_kind(value: Any) -> str:
+    if isinstance(value, bool):
+        return "a boolean"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, str):
+        return "a string"
+    if isinstance(value, list):
+        return "an array"
+    return "null"
+
+
+def _body_model_fields(request: Request) -> tuple[list[str], list[str]]:
+    """(required, optional) top-level field names of the route's JSON body model."""
+    import types
+    import typing
+
+    from pydantic import BaseModel
+
+    field = getattr(request.scope.get("route"), "body_field", None)
+    annotation = getattr(getattr(field, "field_info", None), "annotation", None)
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        annotation = next((a for a in typing.get_args(annotation) if a is not type(None)), None)
+    if not (isinstance(annotation, type) and issubclass(annotation, BaseModel)):
+        return [], []
+    fields = annotation.model_fields
+    return [n for n, f in fields.items() if f.is_required()], [n for n, f in fields.items() if not f.is_required()]
+
+
+def _body_shape_hint(request: Request, errors: list[Any]) -> str | None:
+    """The body is valid JSON but not an object (empty, null, an array, a string, a number)."""
+    if _form_route_sent_other(request):
+        return None
+    err = next((e for e in errors if tuple(e.get("loc", ())) == ("body",)), None)
+    if err is None or err.get("type") not in ("missing", "model_attributes_type", "dict_type"):
+        return None
+    if err.get("type") == "missing":
+        length = request.headers.get("content-length")
+        sent = "empty or null" if length is None else "empty" if length == "0" else "null"
+    else:
+        sent = _json_kind(err.get("input"))
+    required, optional = _body_model_fields(request)
+    if required:
+        example = "{" + ", ".join(f'"{n}": …' for n in required) + "}"
+        fields = f"; required fields: {', '.join(required)}"
+    else:
+        example = "{}" if not optional else "{" + f'"{optional[0]}": …' + "}"
+        fields = f"; all fields are optional: {', '.join(optional)}" if optional else ""
+    return (
+        f"The body of {request.method} {request.url.path} must be a JSON object, and it was {sent}: "
+        f"send an object such as {example}{fields}. Its schema is at /openapi.json."
     )
 
 

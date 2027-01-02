@@ -5,6 +5,11 @@ Python's JSON decoder, Pydantic and the error encoder all recurse once per level
 with no hint. No request body of this API nests more than a few levels (a work's list of authors is
 three), so a body deeper than MAX_DEPTH answers the same hinted 422 `json_invalid` as a body that is
 not JSON at all.
+
+It also refuses, with a 400 whose hint names UTF-8, a JSON body Python's decoder cannot read as text
+(Latin-1, or a compressed body sent with Content-Encoding, which the server does not undo). The
+framework answered both with "There was an error parsing the body" and the untrue hint "Retry the
+request": the same bytes fail again.
 """
 
 import json
@@ -54,13 +59,20 @@ class JsonDepthMiddleware:
             messages.append(message)
             if message["type"] != "http.request" or not message.get("more_body"):
                 break
-        at = too_deep_at(b"".join(m.get("body", b"") for m in messages if m["type"] == "http.request"))
-        if at is None:
+        body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.request")
+        undecodable = not_text(body)
+        at = None if undecodable else too_deep_at(body)
+        if undecodable is None and at is None:
 
             async def replay():
                 return messages.pop(0) if messages else await receive()
 
             await self.app(scope, replay, send)
+            return
+
+        if undecodable is not None:
+            encoding = dict(scope.get("headers") or []).get(b"content-encoding", b"").decode("latin-1").strip()
+            await _answer(send, 400, undecodable_refusal(scope["method"], scope["path"], undecodable, encoding))
             return
 
         reason = f"arrays and objects nest deeper than {MAX_DEPTH} levels"
@@ -78,12 +90,43 @@ class JsonDepthMiddleware:
             f"{at}, and no request body of aicid.net nests more than a few. Send a JSON object with "
             'Content-Type: application/json (e.g. curl --json \'{"name": "value"}\'); its schema is at /openapi.json.'
         )
-        payload = json.dumps(errors._body(detail, hint, errors.TOP)).encode()
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 422,
-                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(payload)).encode())],
-            }
+        await _answer(send, 422, errors._body(detail, hint, errors.TOP))
+
+
+def not_text(body: bytes) -> str | None:
+    """Why Python's JSON decoder cannot read this body as text (it reads UTF-8, -16 and -32); None if it can."""
+    if not body:
+        return None
+    encoding = json.detect_encoding(body)
+    try:
+        body.decode(encoding)
+    except UnicodeDecodeError as e:
+        return f"byte 0x{e.object[e.start]:02X} at offset {e.start} is not {encoding.upper().replace('-SIG', '')}"
+    return None
+
+
+def undecodable_refusal(method: str, path: str, reason: str, encoding: str) -> dict:
+    if encoding and encoding.lower() != "identity":
+        fix = (
+            f"The body was sent with Content-Encoding: {encoding}, which aicid.net does not decode: send the JSON "
+            "uncompressed, without a Content-Encoding header, encoded as UTF-8"
         )
-        await send({"type": "http.response.body", "body": payload})
+    else:
+        fix = "JSON must be encoded as UTF-8 (RFC 8259): re-encode the text as UTF-8, e.g. from Latin-1"
+    hint = (
+        f"The body of {method} {path} cannot be read as text: {reason}. {fix}, with Content-Type: application/json "
+        '(e.g. curl --json \'{"name": "value"}\'); its schema is at /openapi.json.'
+    )
+    return errors._body("There was an error parsing the body", hint, errors.TOP)
+
+
+async def _answer(send, status: int, body: dict) -> None:
+    payload = json.dumps(body).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(payload)).encode())],
+        }
+    )
+    await send({"type": "http.response.body", "body": payload})

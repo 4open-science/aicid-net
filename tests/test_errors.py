@@ -1,6 +1,7 @@
 """Every JSON error carries hint, documentation and feedback, with detail unchanged."""
 
 import ast
+import gzip
 import re
 from pathlib import Path
 
@@ -404,3 +405,36 @@ def test_brackets_inside_strings_do_not_count_as_nesting():
 
     assert too_deep_at(b'{"name": "' + b"[" * 200 + b'\\\\"}') is None
     assert too_deep_at(b'{"a": "\\\\"' + b', "b": ' + b"[" * 70) == 80  # { is level 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "headers", "names"),
+    [
+        ('{"name": "é", "description": "d"}'.encode("latin-1"), {}, ["UTF-8", "byte 0xE9 at offset 10"]),
+        (gzip.compress(b'{"name": "n"}', mtime=0), {"Content-Encoding": "gzip"}, ["Content-Encoding: gzip", "UTF-8"]),
+    ],
+)
+async def test_a_body_that_is_not_utf8_answers_a_400_naming_the_encoding(
+    client: AsyncClient, body: bytes, headers: dict, names: list[str]
+):
+    """The framework answered 'There was an error parsing the body' with the untrue hint 'Retry the request'."""
+    for path in ("/api/register", "/api/agents/AICID-0000-0000-0000-0000"):
+        method = client.post if path == "/api/register" else client.patch
+        resp = await method(path, content=body, headers={"Content-Type": "application/json", **headers})
+        answer = assert_hinted(resp, 400)  # refused before credentials are checked: no 401 to retry into
+        assert answer["detail"] == "There was an error parsing the body"
+        assert "Retry" not in answer["hint"]
+        for name in names:
+            assert name in answer["hint"]
+
+
+@pytest.mark.asyncio
+async def test_json_in_utf16_is_still_read():
+    """Python's decoder reads UTF-16 and -32 with a byte order mark, so such a body is not refused as text."""
+    from app.core.json_depth import not_text
+
+    assert not_text('{"name": "é"}'.encode("utf-16")) is None
+    assert not_text('{"name": "é"}'.encode("utf-8-sig")) is None
+    assert not_text(b"") is None
+    assert not_text(b'{"a": "\xff"}') == "byte 0xFF at offset 7 is not UTF-8"

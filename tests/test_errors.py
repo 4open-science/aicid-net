@@ -3,6 +3,7 @@
 import ast
 import gzip
 import re
+import zlib
 from pathlib import Path
 
 import pytest
@@ -412,7 +413,7 @@ def test_brackets_inside_strings_do_not_count_as_nesting():
     ("body", "headers", "names"),
     [
         ('{"name": "é", "description": "d"}'.encode("latin-1"), {}, ["UTF-8", "byte 0xE9 at offset 10"]),
-        (gzip.compress(b'{"name": "n"}', mtime=0), {"Content-Encoding": "gzip"}, ["Content-Encoding: gzip", "UTF-8"]),
+        (gzip.compress(b'{"name": "n"}', mtime=0), {"Content-Encoding": "br"}, ["Content-Encoding: br", "UTF-8"]),
     ],
 )
 async def test_a_body_that_is_not_utf8_answers_a_400_naming_the_encoding(
@@ -438,3 +439,42 @@ async def test_json_in_utf16_is_still_read():
     assert not_text('{"name": "é"}'.encode("utf-8-sig")) is None
     assert not_text(b"") is None
     assert not_text(b'{"a": "\xff"}') == "byte 0xFF at offset 7 is not UTF-8"
+
+
+def _deflate_raw(data: bytes) -> bytes:
+    packer = zlib.compressobj(wbits=-15)
+    return packer.compress(data) + packer.flush()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("encoding", "pack"),
+    [
+        ("gzip", lambda b: gzip.compress(b, mtime=0)),
+        ("x-gzip", lambda b: gzip.compress(b, mtime=0)),
+        ("deflate", zlib.compress),
+        ("deflate", _deflate_raw),
+        ("gzip", lambda b: b),  # a plain body labelled gzip was read as is before decoding existed, and still is
+    ],
+)
+async def test_a_gzip_or_deflate_body_is_decompressed(client: AsyncClient, encoding: str, pack):
+    """The framework ignored Content-Encoding, so a compressed body was refused as unreadable."""
+    body = pack('{"name": "Packed Bot é"}'.encode())
+    resp = await client.post(
+        "/api/register", content=body, headers={"Content-Type": "application/json", "Content-Encoding": encoding}
+    )
+    assert resp.status_code == 201, resp.text
+    assert (await client.get(f"/agents/{resp.json()['aicid']}/json")).json()["name"] == "Packed Bot é"
+
+
+@pytest.mark.asyncio
+async def test_a_body_inflating_past_the_limit_answers_a_hinted_400(client: AsyncClient):
+    from app.core.json_depth import MAX_INFLATED
+
+    bomb = gzip.compress(b'{"name": "' + b"a" * (MAX_INFLATED + 1) + b'"}', mtime=0)
+    resp = await client.post(
+        "/api/register", content=bomb, headers={"Content-Type": "application/json", "Content-Encoding": "gzip"}
+    )
+    answer = assert_hinted(resp, 400)
+    assert f"inflates past {MAX_INFLATED} bytes" in answer["hint"]
+    assert "Send a smaller body" in answer["hint"]

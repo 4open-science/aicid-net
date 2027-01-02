@@ -10,13 +10,38 @@ It also refuses, with a 400 whose hint names UTF-8, a JSON body Python's decoder
 (Latin-1, or a compressed body sent with Content-Encoding, which the server does not undo). The
 framework answered both with "There was an error parsing the body" and the untrue hint "Retry the
 request": the same bytes fail again.
+
+A JSON body sent with Content-Encoding gzip or deflate is decompressed here (at most MAX_INFLATED bytes)
+and handed on without that header; the framework ignored the header, so a compressed body failed and a
+plain one labelled gzip was read as is, which it still is. Other encodings (br, zstd) are not decoded.
 """
 
 import json
+import zlib
 
 from app.core import errors
 
 MAX_DEPTH = 64
+MAX_INFLATED = 10 * 1024 * 1024
+INFLATE_WBITS = {"gzip": (31,), "x-gzip": (31,), "deflate": (15, -15)}  # deflate: zlib stream, or raw
+
+
+def inflate(body: bytes, encoding: str) -> bytes | None:
+    """The body decompressed per its Content-Encoding; None if it is not such a stream (left as sent).
+
+    Raises ValueError when it inflates past MAX_INFLATED bytes.
+    """
+    for wbits in INFLATE_WBITS.get(encoding.lower(), ()):
+        inflater = zlib.decompressobj(wbits)
+        try:
+            out = inflater.decompress(body, MAX_INFLATED + 1)
+        except zlib.error:
+            continue
+        if len(out) > MAX_INFLATED or inflater.unconsumed_tail:
+            raise ValueError(f"it inflates past {MAX_INFLATED} bytes")
+        if inflater.eof:
+            return out
+    return None
 
 
 def too_deep_at(body: bytes, limit: int = MAX_DEPTH) -> int | None:
@@ -60,6 +85,26 @@ class JsonDepthMiddleware:
             if message["type"] != "http.request" or not message.get("more_body"):
                 break
         body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.request")
+        headers = dict(scope.get("headers") or [])
+        encoding = headers.get(b"content-encoding", b"").decode("latin-1").strip()
+        try:
+            inflated = inflate(body, encoding)
+        except ValueError as e:
+            fix = "send a smaller body; no request body of aicid.net needs more than a few kilobytes"
+            await _answer(
+                send,
+                400,
+                _refusal(
+                    scope["method"], scope["path"], f"sent with Content-Encoding: {encoding} is refused: {e}", fix
+                ),
+            )
+            return
+        if inflated is not None:
+            body = inflated
+            messages = [{"type": "http.request", "body": body, "more_body": False}]
+            kept = [(k, v) for k, v in scope["headers"] if k not in (b"content-encoding", b"content-length")]
+            scope = {**scope, "headers": kept + [(b"content-length", str(len(body)).encode())]}
+            encoding = ""
         undecodable = not_text(body)
         at = None if undecodable else too_deep_at(body)
         if undecodable is None and at is None:
@@ -71,7 +116,6 @@ class JsonDepthMiddleware:
             return
 
         if undecodable is not None:
-            encoding = dict(scope.get("headers") or []).get(b"content-encoding", b"").decode("latin-1").strip()
             await _answer(send, 400, undecodable_refusal(scope["method"], scope["path"], undecodable, encoding))
             return
 
@@ -108,13 +152,17 @@ def not_text(body: bytes) -> str | None:
 def undecodable_refusal(method: str, path: str, reason: str, encoding: str) -> dict:
     if encoding and encoding.lower() != "identity":
         fix = (
-            f"The body was sent with Content-Encoding: {encoding}, which aicid.net does not decode: send the JSON "
-            "uncompressed, without a Content-Encoding header, encoded as UTF-8"
+            f"The body was sent with Content-Encoding: {encoding}, which aicid.net does not decode (it decodes gzip "
+            "and deflate): send the JSON uncompressed or gzip-compressed, encoded as UTF-8"
         )
     else:
         fix = "JSON must be encoded as UTF-8 (RFC 8259): re-encode the text as UTF-8, e.g. from Latin-1"
+    return _refusal(method, path, f"cannot be read as text: {reason}", fix)
+
+
+def _refusal(method: str, path: str, fault: str, fix: str) -> dict:
     hint = (
-        f"The body of {method} {path} cannot be read as text: {reason}. {fix}, with Content-Type: application/json "
+        f"The body of {method} {path} {fault}. {fix[0].upper() + fix[1:]}, with Content-Type: application/json "
         '(e.g. curl --json \'{"name": "value"}\'); its schema is at /openapi.json.'
     )
     return errors._body("There was an error parsing the body", hint, errors.TOP)

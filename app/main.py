@@ -20,6 +20,7 @@ from app.config import settings
 from app.core import errors
 from app.core.head import HeadAsGetMiddleware
 from app.core.ignored_fields import IgnoredFieldsMiddleware
+from app.core.ignored_query import IgnoredQueryMiddleware
 from app.core.json_depth import JsonDepthMiddleware
 from app.core.refusals import declare as declare_refusals
 from app.core.unstorable import refuse_unstorable_text
@@ -63,6 +64,7 @@ application = FastAPI(
 
 errors.install(application)
 application.add_middleware(IgnoredFieldsMiddleware, router=application.router)
+application.add_middleware(IgnoredQueryMiddleware, router=application.router)
 application.add_middleware(JsonDepthMiddleware)  # before any layer parses the body
 application.add_middleware(HeadAsGetMiddleware)  # outermost: every layer below sees GET
 

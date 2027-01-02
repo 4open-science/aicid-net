@@ -563,6 +563,14 @@ X-Ignored-Fields: agent_name, authors[].affiliation
 X-Ignored-Fields-Hint: These fields are not part of AgentCreate and were not stored; check their spelling. Accepted fields: name, human_operator, … Schema: /openapi.json
 ```
 
+A query parameter the route does not read is not an error either: it changes nothing, so `GET /search?query=robot`
+(for `?q=robot`) lists every agent, unfiltered. The response names such parameters, whatever its status:
+
+```text
+X-Ignored-Query-Params: query
+X-Ignored-Query-Params-Hint: GET /search does not read these query parameters, which changed nothing; check their spelling. Accepted query parameters: q, agent_type, organization, base_model, limit, offset. Schema: /openapi.json
+```
+
 ## Bug reports
 
 Documentation that is wrong, missing or unclear (this file, a hint, an error message): one call, no account.

@@ -371,3 +371,36 @@ async def test_search_paging_edges_still_answer(client: AsyncClient):  # boundar
     assert (await client.get("/search?limit=0")).json() == []
     assert (await client.get("/search?offset=9223372036854775807")).status_code == 200
     assert (await client.get("/search?q=%25")).status_code == 200  # a literal % is not a NUL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999"])
+async def test_a_number_json_cannot_hold_answers_a_hinted_422(client: AsyncClient, number: str):
+    """Python reads NaN and 1e999 as floats JSON cannot write back; the refusal echoes them as text."""
+    body = f'{{"name": {number}, "description": "d", "website_url": "https://example.org"}}'
+    resp = await client.post("/api/register", content=body.encode(), headers={"Content-Type": "application/json"})
+    answer = assert_hinted(resp, 422)
+    assert "name" in answer["hint"]
+    assert answer["detail"][0]["input"] == {"NaN": "NaN", "1e999": "Infinity"}.get(number, number)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("depth", [64, 65, 5000, 100_000])
+async def test_a_body_nested_too_deep_answers_a_hinted_422(client: AsyncClient, depth: int):
+    """5000 levels used to crash the error encoder, 100000 the JSON decoder: both a bare 500."""
+    body = b"[" * depth + b"]" * depth
+    resp = await client.post("/api/register", content=body, headers={"Content-Type": "application/json"})
+    answer = assert_hinted(resp, 422)
+    if depth <= 64:  # deep enough for any body of this API: read, then refused as not an object
+        assert answer["detail"][0]["type"] == "model_attributes_type"
+    else:
+        assert answer["detail"][0]["type"] == "json_invalid"
+        assert answer["detail"][0]["loc"] == ["body", 64]
+        assert "nest deeper than 64 levels at character 64" in answer["hint"]
+
+
+def test_brackets_inside_strings_do_not_count_as_nesting():
+    from app.core.json_depth import too_deep_at
+
+    assert too_deep_at(b'{"name": "' + b"[" * 200 + b'\\\\"}') is None
+    assert too_deep_at(b'{"a": "\\\\"' + b', "b": ' + b"[" * 70) == 80  # { is level 1

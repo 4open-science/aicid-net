@@ -5,6 +5,7 @@ reaching a statement crashes the driver into a bare 500 with no hint. Every rout
 as an application dependency; the refusal is an ordinary 422 validation error, so its hint names the field.
 """
 
+import math
 import re
 from collections.abc import Iterator
 from typing import Annotated, Any
@@ -80,7 +81,10 @@ async def refuse_unstorable_text(request: Request) -> None:
 
 
 def printable(value: Any) -> Any:
-    """The same JSON value with each unpaired surrogate escaped: a refusal that quotes one must still encode."""
+    """The same JSON value with each unpaired surrogate escaped and each non-finite number (NaN, 1e999) written
+    as JSON5 writes it, as text: a refusal that quotes one must still encode."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return "NaN" if math.isnan(value) else "Infinity" if value > 0 else "-Infinity"
     if isinstance(value, str):
         return _LONE_SURROGATE.sub(lambda m: f"\\u{ord(m[0]):04x}", value)
     if isinstance(value, list):

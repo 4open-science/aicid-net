@@ -137,10 +137,33 @@ async def test_non_json_body_to_json_route_is_told_to_send_json(client: AsyncCli
 
 
 @pytest.mark.asyncio
-async def test_json_array_body_keeps_the_field_hint(client: AsyncClient):
-    resp = await client.post("/api/register", json=[1])
+@pytest.mark.parametrize(
+    "raw,sent",
+    [
+        (b"", "empty"),
+        (b"null", "null"),
+        (b"[1]", "an array"),
+        (b'"x"', "a string"),
+        (b"1", "a number"),
+        (b"true", "a boolean"),
+    ],
+)
+async def test_json_body_not_an_object_names_what_was_sent(client: AsyncClient, raw: bytes, sent: str):
+    resp = await client.post("/api/register", content=raw, headers={"Content-Type": "application/json"})
     body = assert_hinted(resp, 422)
-    assert "sent as" not in body["hint"] and "body:" in body["hint"]
+    assert body["detail"][0]["loc"] == ["body"]  # detail unchanged
+    assert f"must be a JSON object, and it was {sent}:" in body["hint"]
+    assert '{"name": …}' in body["hint"] and "required fields: name" in body["hint"]
+    assert "sent as" not in body["hint"] and "Fix these fields" not in body["hint"]
+
+
+@pytest.mark.asyncio
+async def test_json_body_not_an_object_to_an_all_optional_model(client: AsyncClient):
+    resp = await client.post("/api/agents/AICID-0000-0000-0000-0000/claim", json=[1])
+    body = resp.json()
+    assert resp.status_code in (401, 403, 404, 422), body
+    if resp.status_code == 422 and body["detail"][0]["loc"] == ["body"]:
+        assert "must be a JSON object, and it was an array" in body["hint"]
 
 
 @pytest.mark.asyncio
